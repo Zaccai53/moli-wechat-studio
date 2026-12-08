@@ -1,6 +1,7 @@
 'use strict';
 
 const ALLOWED_HOST = 'mp.weixin.qq.com';
+const FETCH_TIMEOUT_MS = 15000;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== 'MOLI_FETCH_ARTICLE') return false;
@@ -17,12 +18,42 @@ async function fetchArticle(rawUrl) {
   if (url.protocol !== 'https:' || url.hostname !== ALLOWED_HOST) {
     throw new Error('目前仅支持 https://mp.weixin.qq.com 的文章链接');
   }
-  const response = await fetch(url.toString(), { credentials: 'include', redirect: 'follow' });
-  if (!response.ok) throw new Error(`读取原文失败（HTTP ${response.status}）`);
-  const html = await response.text();
-  if (html.includes('secitptpage/verify') || html.includes('当前环境异常')) {
-    throw new Error('微信拦截了公开页面直读，请改用“公众号原生转载”搜索');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    let currentUrl = url;
+    let response;
+    for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
+      response = await fetch(currentUrl.toString(), {
+        credentials: 'include',
+        redirect: 'manual',
+        signal: controller.signal
+      });
+      if (response.status < 300 || response.status >= 400) break;
+      if (redirectCount === 5) throw new Error('原文跳转次数过多，已停止读取');
+      const locationHeader = response.headers.get('location');
+      if (!locationHeader) throw new Error('无法安全验证原文跳转，已停止读取');
+      const nextUrl = new URL(locationHeader, currentUrl);
+      if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== ALLOWED_HOST) {
+        throw new Error('原文跳转到了未授权域名，已为安全起见停止读取');
+      }
+      currentUrl = nextUrl;
+    }
+    const finalUrl = new URL(response.url || currentUrl.toString());
+    if (finalUrl.protocol !== 'https:' || finalUrl.hostname !== ALLOWED_HOST) {
+      throw new Error('原文跳转到了未授权域名，已为安全起见停止读取');
+    }
+    if (!response.ok) throw new Error(`读取原文失败（HTTP ${response.status}）`);
+    const html = await response.text();
+    if (html.includes('secitptpage/verify') || html.includes('当前环境异常')) {
+      throw new Error('微信拦截了公开页面直读，请改用“公众号原生转载”搜索');
+    }
+    if (!html.includes('js_content')) throw new Error('页面中未找到公众号正文，链接可能已失效或需要验证');
+    return { html, finalUrl: finalUrl.toString() };
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error('读取原文超时，请稍后重试');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-  if (!html.includes('js_content')) throw new Error('页面中未找到公众号正文，链接可能已失效或需要验证');
-  return { html, finalUrl: response.url };
 }

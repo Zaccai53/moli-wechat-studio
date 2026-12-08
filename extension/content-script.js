@@ -301,7 +301,7 @@
 
   function editableMatchesText(element, text) {
     const expected = normalizedText(text);
-    return Boolean(expected) && normalizedText(element?.textContent) === expected;
+    return normalizedText(element?.textContent) === expected;
   }
 
   async function waitForEditableText(element, text, timeout = 500) {
@@ -313,7 +313,7 @@
     return editableMatchesText(element, text);
   }
 
-  async function replaceEditableVerified(element, html, text) {
+  async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试') {
     pasteIntoEditable(element, html, text);
     if (await waitForEditableText(element, text)) return;
 
@@ -329,7 +329,7 @@
     }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
     if (!await waitForEditableText(element, text)) {
-      throw new Error('标题和作者已读取，但正文未能写入公众号编辑器，请刷新页面后重试');
+      throw new Error(failureMessage);
     }
   }
 
@@ -343,12 +343,30 @@
     return true;
   }
 
-  function setTitle(value) {
+  async function waitForNativeValue(element, value, timeout = 500) {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeout) {
+      if (element?.value === value) return true;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return element?.value === value;
+  }
+
+  async function setNativeValueVerified(element, value, failureMessage) {
+    if (!setNativeValue(element, value) || !await waitForNativeValue(element, value)) {
+      throw new Error(failureMessage);
+    }
+  }
+
+  async function setTitle(value) {
     if (!value) return;
     const title = value.trim().slice(0, 64);
     const editor = findFirst(SELECTORS.titleEditor);
-    if (editor) pasteIntoEditable(editor, '', title);
-    else setNativeValue(findFirst(SELECTORS.hiddenTitle), title);
+    if (editor) {
+      await replaceEditableVerified(editor, MoliMarkdown.escapeHtml(title), title, '标题未能写入公众号编辑器，请刷新页面后重试');
+      return;
+    }
+    await setNativeValueVerified(findFirst(SELECTORS.hiddenTitle), title, '未找到可写入的公众号标题栏');
   }
 
   function currentTitle() {
@@ -368,8 +386,8 @@
     return (original.startsWith(prefix) ? original : `${prefix}${original}`).slice(0, 64);
   }
 
-  function setArticleMetadata(payload) {
-    if (payload.title) setTitle(payload.title);
+  async function setArticleMetadata(payload) {
+    if (payload.title) await setTitle(payload.title);
     if (payload.author) setNativeValue(findFirst(SELECTORS.author), payload.author.slice(0, 8));
     if (payload.digest) setNativeValue(findFirst(SELECTORS.digest), payload.digest.slice(0, 120));
     if (payload.sourceUrl) setNativeValue(findFirst(SELECTORS.sourceUrl), payload.sourceUrl);
@@ -441,15 +459,15 @@
     return true;
   }
 
-  function applyMarkdown(payload) {
+  async function applyMarkdown(payload) {
     const html = MoliMarkdown.render(payload.markdown, payload.options || {});
     if (!html.trim()) throw new Error('Markdown 内容为空');
-    setArticleMetadata({
+    await setArticleMetadata({
       title: payload.title || MoliMarkdown.title(payload.markdown),
       author: payload.author,
       digest: payload.digest
     });
-    pasteIntoEditable(findBodyEditor(), html, plainTextFromHtml(html));
+    await replaceEditableVerified(findBodyEditor(), html, plainTextFromHtml(html));
     return { message: '排版内容已写入公众号编辑器', warnings: imageWarnings(html) };
   }
 
@@ -631,7 +649,10 @@
     const mode = search.get('share') === '1' || isVisible(dialog);
     const modalVisible = isVisible(dialog);
     const sourceVisible = isVisible(source);
-    const readOnlyTipVisible = isVisible(tip) && /不支持修改/.test(tip.textContent || '');
+    // This platform node is reserved for the read-only repost warning. Its
+    // wording has changed before, so keying permission on one sentence can
+    // accidentally turn a read-only article into a modifiable one.
+    const readOnlyTipVisible = isVisible(tip);
     const ready = mode && !modalVisible && (sourceVisible || readOnlyTipVisible);
     return {
       mode,
@@ -818,9 +839,9 @@
     if (normalizedText(currentTitle()) === normalizedText(desiredTitle)) {
       warnings.push('标题已是目标内容，已跳过重复写入。');
     } else {
-      setTitle(desiredTitle);
+      await setTitle(desiredTitle);
     }
-    setArticleMetadata({ ...article, title: '' });
+    await setArticleMetadata({ ...article, title: '' });
     const bodyEditor = findBodyEditor();
     const desiredFingerprint = contentFingerprint(content);
     const existingTailBlock = tailImageBlock(matchingImage(bodyEditor, payload.tailImage));
@@ -859,13 +880,20 @@
     if (!titleField || !contentField) {
       throw new Error('当前不是公众号原生转载编辑状态，未找到“编者荐语”字段');
     }
-    setNativeValue(titleField, (payload.noteTitle || '编者荐语').slice(0, 10));
-    pasteIntoEditable(contentField, '', (payload.note || '').slice(0, 120));
+    const recommendationTitle = (payload.noteTitle || '编者荐语').slice(0, 10);
+    const recommendationContent = (payload.note || '').slice(0, 120);
+    await setNativeValueVerified(titleField, recommendationTitle, '荐语标题未能写入公众号编辑器');
+    await replaceEditableVerified(
+      contentField,
+      MoliMarkdown.escapeHtml(recommendationContent),
+      recommendationContent,
+      '荐语正文未能写入公众号编辑器'
+    );
     const warnings = [];
     if (repost.canModify) {
       const oldTitle = currentTitle();
       const newTitle = transformedTitle(oldTitle, payload);
-      if (newTitle !== oldTitle) setTitle(newTitle);
+      if (newTitle !== oldTitle) await setTitle(newTitle);
       else warnings.push('标题增补已存在，已跳过重复添加。');
     }
     if (payload.insertBody) {

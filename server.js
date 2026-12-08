@@ -3,8 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PORT = Number(process.env.PORT || 4173);
+const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ALLOWED_IMPORT_HOST = 'mp.weixin.qq.com';
+const UPSTREAM_TIMEOUT_MS = 15000;
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -17,6 +19,79 @@ const mime = {
 };
 
 let tokenCache = { value: '', expiresAt: 0 };
+
+async function fetchJsonWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const result = await response.json();
+    return { response, result };
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('微信接口响应超时，请稍后重试');
+      timeoutError.status = 504;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchAllowedImport(initialUrl) {
+  let currentUrl = new URL(initialUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
+      const response = await fetch(currentUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 MoliStudio/0.1' },
+        redirect: 'manual',
+        signal: controller.signal
+      });
+      if (response.status >= 300 && response.status < 400) {
+        if (redirectCount === 5) {
+          const error = new Error('原文跳转次数过多，已停止读取');
+          error.status = 502;
+          throw error;
+        }
+        const locationHeader = response.headers.get('location');
+        if (!locationHeader) {
+          const error = new Error('无法安全验证原文跳转，已停止读取');
+          error.status = 502;
+          throw error;
+        }
+        const nextUrl = new URL(locationHeader, currentUrl);
+        if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== ALLOWED_IMPORT_HOST) {
+          const error = new Error('原文跳转到了未授权域名，已为安全起见停止读取');
+          error.status = 502;
+          throw error;
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      const finalUrl = new URL(response.url || currentUrl);
+      if (finalUrl.protocol !== 'https:' || finalUrl.hostname !== ALLOWED_IMPORT_HOST) {
+        const error = new Error('原文跳转到了未授权域名，已为安全起见停止读取');
+        error.status = 502;
+        throw error;
+      }
+      const html = await response.text();
+      return { response, finalUrl, html };
+    }
+    throw new Error('原文跳转处理失败');
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('微信接口响应超时，请稍后重试');
+      timeoutError.status = 504;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function sendJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': mime['.json'] });
@@ -88,8 +163,7 @@ async function getAccessToken() {
   url.searchParams.set('grant_type', 'client_credential');
   url.searchParams.set('appid', appId);
   url.searchParams.set('secret', secret);
-  const response = await fetch(url);
-  const result = await response.json();
+  const { response, result } = await fetchJsonWithTimeout(url, { redirect: 'error' });
   if (!response.ok || result.errcode) throw new Error(result.errmsg || '获取公众号 access_token 失败');
   tokenCache = { value: result.access_token, expiresAt: Date.now() + (result.expires_in - 180) * 1000 };
   return tokenCache.value;
@@ -97,12 +171,12 @@ async function getAccessToken() {
 
 async function callWechat(apiPath, payload) {
   const token = await getAccessToken();
-  const response = await fetch(`https://api.weixin.qq.com/cgi-bin/${apiPath}?access_token=${encodeURIComponent(token)}`, {
+  const { response, result } = await fetchJsonWithTimeout(`https://api.weixin.qq.com/cgi-bin/${apiPath}?access_token=${encodeURIComponent(token)}`, {
     method: 'POST',
+    redirect: 'error',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify(payload)
   });
-  const result = await response.json();
   if (!response.ok || result.errcode) {
     const error = new Error(result.errmsg || '公众号接口调用失败');
     error.details = result;
@@ -127,10 +201,9 @@ async function handleApi(req, res, pathname) {
     if (parsed.protocol !== 'https:' || parsed.hostname !== ALLOWED_IMPORT_HOST) {
       return sendJson(res, 400, { error: '目前仅支持 https://mp.weixin.qq.com 的文章链接' });
     }
-    const response = await fetch(parsed, { headers: { 'User-Agent': 'Mozilla/5.0 MoliStudio/0.1' } });
+    const { response, finalUrl, html } = await fetchAllowedImport(parsed);
     if (!response.ok) return sendJson(res, 502, { error: `读取原文失败（${response.status}）` });
-    const html = await response.text();
-    return sendJson(res, 200, extractWechatArticle(html, parsed.toString()));
+    return sendJson(res, 200, extractWechatArticle(html, finalUrl.toString()));
   }
 
   if (pathname === '/api/wechat/draft' && req.method === 'POST') {
@@ -189,6 +262,19 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`墨流编辑台已启动：http://localhost:${PORT}`);
-});
+function startServer(port = PORT, host = HOST) {
+  return server.listen(port, host, () => {
+    const address = server.address();
+    console.log(`墨流编辑台已启动：http://localhost:${address.port}`);
+  });
+}
+
+if (require.main === module) startServer();
+
+module.exports = {
+  extractWechatArticle,
+  fetchAllowedImport,
+  fetchJsonWithTimeout,
+  server,
+  startServer
+};

@@ -1,10 +1,12 @@
-/* Optional integration check. Run with Playwright available on NODE_PATH. */
+/* Browser integration check. Run with: npm run test:e2e */
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
+let browser;
+
 (async () => {
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     headless: true,
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   });
@@ -150,6 +152,26 @@ const { chromium } = require('playwright');
   assert.match(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), /小标题/);
   assert.match(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), /重点/);
 
+  await page.locator('#ueditor_0 .ProseMirror').evaluate(element => {
+    element.innerHTML = '<p>粘贴前正文</p>';
+    element.addEventListener('paste', event => event.preventDefault(), { once: true });
+  });
+  await request('APPLY_MARKDOWN', {
+    markdown: '# 被拦截的粘贴\n\n粘贴后正文',
+    options: { theme: 'clear', rhythm: 'relaxed' }
+  });
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror').getByText('粘贴后正文', { exact: true }).count(), 1);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror').getByText('粘贴前正文', { exact: true }).count(), 0);
+  await request('APPLY_MARKDOWN', {
+    markdown: '# 注入测试\n\n## 小标题\n\n正文带有 **重点**。',
+    author: '墨流',
+    options: { theme: 'clear', rhythm: 'relaxed' }
+  });
+
+  await page.locator('.js_reprint_recommend_content').evaluate(element => {
+    element.innerHTML = '';
+    element.addEventListener('paste', event => event.preventDefault(), { once: true });
+  });
   await request('APPLY_NATIVE_REPOST', {
     noteTitle: '荐语',
     note: '值得一读',
@@ -223,7 +245,11 @@ const { chromium } = require('playwright');
   assert.equal(await page.evaluate(() => window.searched), 3);
 
   await page.locator('.share_article_dialog').evaluate(element => { element.style.display = 'none'; });
-  await page.locator('#js_reprint_article_tips').evaluate(element => { element.style.display = 'block'; });
+  await page.locator('#js_reprint_article_tips').evaluate(element => {
+    element.textContent = '当前转载文章正文只读';
+    element.style.display = 'block';
+  });
+  assert.equal((await request('STATUS')).nativeRepostCanModify, false);
   const lockedTitle = await page.locator('#title').inputValue();
   const lockedBody = await page.locator('#ueditor_0 .ProseMirror').innerHTML();
   const lockedResult = await request('APPLY_NATIVE_REPOST', {
@@ -302,5 +328,6 @@ const { chromium } = require('playwright');
   console.log('extension browser integration: passed');
 })().catch(error => {
   console.error(error);
-  process.exitCode = 1;
+  if (browser) browser.close().finally(() => process.exit(1));
+  else process.exit(1);
 });

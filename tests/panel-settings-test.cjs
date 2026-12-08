@@ -1,4 +1,4 @@
-/* Optional panel integration check. Run with Playwright available on NODE_PATH. */
+/* Panel integration check. Run with: npm run test:e2e */
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');

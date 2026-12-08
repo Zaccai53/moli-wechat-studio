@@ -1,0 +1,140 @@
+# 可靠性工程审计
+
+审计日期：2026-09-08\
+基线提交：`48f2d75 fix(repost): fall back to public article import`\
+范围：当前仓库中的全部跟踪文件，以 Chrome 扩展为主产品，`public/` + `server.js` 为早期独立网页原型。
+
+## 1. 当前行为基线
+
+审计开始时工作树干净，分支为 `main`，与 `origin/main` 的已知基线相同。本次没有使用线上帐号或登录态执行真实保存/发表；这是刻意保留的授权边界。
+
+| 检查 | 基线结果 |
+| --- | --- |
+| `npm run check` | 通过：5 个 JS 语法检查 + 4 个 Markdown 单测 |
+| `node tests/extension-browser-test.cjs` | 裸命令失败：`Cannot find module 'playwright'` |
+| `node tests/panel-settings-test.cjs` | 裸命令失败：`Cannot find module 'playwright'` |
+| 使用已有工作区 Playwright 运行两个浏览器测试 | 全部通过 |
+
+基线说明：功能 fixture 在已安装 Playwright 的机器上可通过，但仓库自身无法从干净 checkout 重现这两项检查，且 `npm run check` 不会运行它们。
+
+## 2. 模块与边界图
+
+```text
+扩展面板 panel.html / panel.js
+  │  postMessage（带 requestId，只接受 parent/panel window source）
+  ▼
+content-script.js
+  ├─ Markdown ─► lib/markdown.js ─► paste/input/change ─► 微信 ProseMirror/textarea
+  ├─ 原生转载 ─► 微信菜单/弹窗 ─► storage.local 待办 ─► 跳转后 MutationObserver 续接
+  ├─ 公开正文备用 ─► runtime message ─► service-worker.js ─► mp.weixin.qq.com
+  └─ 保存/发表 ─► 只点击微信页面的原生按钮
+
+早期网页 public/index.html / app.js
+  │  same-origin JSON API
+  ▼
+server.js（默认 127.0.0.1）
+  ├─ /api/wechat/import ─► mp.weixin.qq.com
+  ├─ /api/wechat/draft ─► api.weixin.qq.com/draft/add
+  └─ /api/wechat/publish ─► api.weixin.qq.com/freepublish/submit
+```
+
+### 模块职责
+
+| 模块 | 职责 | 关键状态/依赖 |
+| --- | --- | --- |
+| `extension/panel.js` | 采集排版和转载配置，发送有超时的请求 | `chrome.storage.local`，20 秒面板超时 |
+| `extension/content-script.js` | DOM 发现、写入、原生转载编排、公开正文解析 | 微信页面 DOM，粘贴/Input 事件，待办续接记录 |
+| `extension/service-worker.js` | 在扩展权限内读取公开文章 | 仅接受 HTTPS `mp.weixin.qq.com` |
+| `extension/lib/markdown.js` | 纯函数 Markdown 解析和内联样式 | 不执行原始 HTML；链接限 HTTP(S)/data image |
+| `public/app.js` | 早期网页编辑、预览、本地草稿、调用服务端 | `localStorage`，同源 API |
+| `server.js` | 静态文件、公开文章导入、微信草稿/发布 API 代理 | `WECHAT_APP_ID/SECRET`，进程内 token 缓存 |
+
+## 3. DOM 依赖
+
+| 用途 | 主选择器/信号 | 失效时影响 |
+| --- | --- | --- |
+| 标题 | `#js_title_main .title-editor-overlay .ProseMirror`，`.title-editor__input .ProseMirror`，`#title` | 不能写标题 |
+| 正文 | `#ueditor_0 .rich_media_content .ProseMirror`，`#ueditor_0 .ProseMirror`，`.editor-v-root .ProseMirror` | 不能排版/增补 |
+| 旧版正文 | `#edui1_iframeholder iframe`，`iframe[id^="ueditor_"]` | 旧版编辑器兜底失效 |
+| 转载模式 | URL `share=1`，转载弹窗可见，`#js_reprint_source`，`#js_reprint_article_tips` | 误判可编辑性或无法续接 |
+| 荐语 | `.js_reprint_recommend_title`，`.js_reprint_recommend_content` | 荐语不能写入 |
+| 来源元数据 | `.js_reprint_biz_nickname`，`.js_reprint_author` | 来源署名不完整 |
+| 转载入口 | 私有 class/data-action + 可见文案“转载”兜底 | 无法打开原生弹窗 |
+| 保存/发表 | `#js_submit button`，`#js_send button` | 不能交给微信原生流程 |
+
+扩展对内容可编辑节点使用粘贴事件，用 `input` + `change` 通知微信状态层。本次修复后，替换式写入会再比对实际 DOM，而不把 `preventDefault()` 当作成功证据。
+
+## 4. 权限和信任边界
+
+- Manifest 只声明 `storage`；主机权限是 `mp.weixin.qq.com` 和微信图片域 `mmbiz.qpic.cn`。
+- 扩展不读取或保存公众号 token。标题、正文、荐语的写入仅发生在当前微信编辑页。
+- 原生转载优先使用微信已给出的版权状态；只读提示可见时不修改标题和正文。
+- 公开正文直导需要用户显式勾选“已获得作者单独授权”；这是业务授权确认，不是对原文授权的技术验证。
+- 扩展和本地服务的公开原文请求都限制为 HTTPS `mp.weixin.qq.com`；重定向逐次校验，最多 5 次，整次上游读取 15 秒超时。
+- 早期本地服务的草稿/发布端点会使用环境变量中的微信密钥。现在默认只监听 `127.0.0.1`；显式设置 `HOST` 会由操作者扩大网络边界。
+- “保存为草稿”与“进入发表确认”仍只调用微信自身按钮；扩展没有绕过微信的确认和帐号权限。
+
+## 5. 风险排名与处置
+
+严重度定义：P0 可能造成未授权发布/跨边界访问；P1 可以让主流程失败、丢内容或误判授权；P2 是可恢复但显著影响可用性/可维护性的问题。
+
+| 排名 | 严重度 | 问题 | 证据/失败模式 | 状态 |
+| --- | --- | --- | --- | --- |
+| 1 | P0 | 网络信任边界过宽 | 服务默认监听 `::`，局域网可触及携带微信密钥能力的草稿/发布端点；原文抓取自动跟随跳转，且没有超时 | **已修复**：回环监听、逐次同域跳转校验、5 次上限、15 秒超时 |
+| 2 | P1 | 转载权限判断依赖固定文案 | `#js_reprint_article_tips` 可见但文案不含“不支持修改”时，旧逻辑仍将正文标记为可修改 | **已修复**：以只读提示节点的可见性作为 fail-closed 信号 |
+| 3 | P1 | 编辑器取消粘贴也会误报成功 | 微信监听器调用 `preventDefault()` 但未接收内容时，旧逻辑不再检查 DOM | **已修复**：Markdown 正文、标题、荐语标题/正文写入后校验，必要时兜底再写入 |
+| 4 | P1 | 公开文章 HTML 清洗不足且两套实现不一致 | 扩展保留任意 `style`，服务端用正则截取嵌套 `<div>`；特殊标签/CSS/嵌套结构可导致不可预期网络请求或正文截断 | **待修复**：改为共享的结构化清洗器，限制标签、属性和 URL 协议 |
+| 5 | P1 | 保存/发表只验证“已触发 click” | `clickNative` 不要求按钮可见/启用，也不确认微信是否打开目标流程，却返回成功文案 | **待修复**：增加可见/可用前置检查与后置状态证据 |
+| 6 | P1 | 自动续接遇到短暂 DOM 缺失会丢待办 | `maybeApplyPendingNativeRepost` 对任何异常都立即清除 storage 记录，页面尚未完全挂载时无法再试 | **待修复**：区分可重试/终止错误，保留次数与截止时间 |
+| 7 | P2 | 服务端请求体限额并未停止读取 | 超过 10 MB 时 Promise 被 reject，但 socket 和 `data` 监听仍继续接收；也未预检 `Content-Length` | **待修复**：提前 413，销毁/排空过大请求，增加请求超时 |
+| 8 | P2 | 本地存储损坏或配额耗尽可使早期网页中断 | `JSON.parse(localStorage...)` 与 `localStorage.setItem` 多处无保护，单个坏值会阻断草稿列表/启动 | **待修复**：受控解析、schema 默认值、配额错误可见化 |
+| 9 | P2 | DOM 选择器漂移的诊断力不足 | 部分状态只看节点存在，保存/发表也可选中隐藏的旧节点；用户只看到统一的“未找到” | **待修复**：输出选择器命中/可见性诊断，fixture 覆盖新旧 DOM |
+| 10 | P2 | 端到端测试仍绑定 macOS Chrome 绝对路径 | 两个浏览器测试硬编码 `/Applications/Google Chrome.app/...`，Linux/CI 无法直接执行；且 fixture 不等于真实登录后 DOM | **部分改善**：已锁定 Node 18 兼容的 Playwright 1.57.0 并增加 `npm run test:e2e`；仍需可配置浏览器和脱敏真实 fixture |
+
+## 6. 阶段执行与修复证据
+
+| 阶段 | 主要命令/动作 | 结果证据 |
+| --- | --- | --- |
+| A. 建立基线 | `git status --short`<br>`git branch --show-current`<br>`git log -5 --oneline`<br>`npm run check`<br>两个 `node tests/*-test.cjs` | 工作树干净，`main` @ `48f2d75`；4 个单测通过；两个浏览器测试因仓库缺 Playwright 失败 |
+| B. 全库阅读与流程建模 | `git ls-files \| sort`<br>对 JS/HTML/CSS/Markdown/manifest/fixture 执行 `nl -ba`/`sed -n`<br>`rg -n "catch|setTimeout|MutationObserver|postMessage|innerHTML|fetch|storage|permission|execCommand" ...`<br>`git log -S'can_use_copyright' ...` | 确认扩展与早期网页两条路径，形成第 2–4 节的模块、数据流、DOM 和权限边界 |
+| C. 风险排名与红灯 | 增加浏览器粘贴拦截、只读文案变化、service worker 跨域/超时、server 回环监听测试；分别执行 `npm run check`、`npm run test:e2e`、`node --test tests/server.test.js` | 稳定复现 2 个单测失败、2 个浏览器断言失败和默认监听 `::` |
+| D. 前三项修复 | 修改 `content-script.js`、`service-worker.js`、`server.js`；新增两个单测文件；用 `npm install --save-dev --save-exact playwright@1.57.0` 建立可重现 E2E 依赖 | 回环监听、同域逐跳校验/超时、权限 fail-closed、DOM 写入后验证均有自动化覆盖 |
+| E. 最终验收 | `npm run check && npm run test:e2e && npm audit --audit-level=high && git diff --check`<br>`git rev-parse HEAD` / `git rev-parse origin/main` | 10/10 单测通过；2/2 浏览器套件通过；0 个已知依赖漏洞；无 whitespace 错误；HEAD 与 `origin/main` 仍均为 `48f2d75` |
+
+### 先红后绿的失败证据
+
+1. 在 `tests/service-worker.test.js` 增加跨域最终响应与 AbortSignal 断言；旧实现结果为 2 个失败。
+2. 在 `tests/extension-browser-test.cjs` 中让正文编辑器取消 paste 且不写入；旧实现在断言“粘贴后正文存在”时失败（`0 !== 1`）。
+3. 同一浏览器测试让原生荐语编辑器取消 paste；旧实现返回成功但荐语仍为空（`'' !== '值得一读'`）。
+4. 在 `tests/server.test.js` 中启动默认服务；旧实现监听 `::`，期望回环地址的断言失败（`'::' !== '127.0.0.1'`）。
+5. 只读转载 fixture 的提示文案改为“当前转载文章正文只读”，以验证权限判断不再依赖某一句文案。
+
+### 最终通过命令
+
+```bash
+npm run check
+# 10 tests, 10 pass, 0 fail
+
+npm run test:e2e
+# extension browser integration: passed
+# panel settings integration: passed
+```
+
+额外执行记录：
+
+```bash
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --save-dev --save-exact playwright@1.57.0
+# 3 packages audited, 0 vulnerabilities
+
+npm view playwright@1.55.0 engines --json
+npm view playwright@1.56.1 engines --json
+npm view playwright@1.57.0 engines --json
+# 三个版本均声明 Node >=18；最终锁定 1.57.0
+```
+
+## 7. 验收结论
+
+- 全部跟踪文件已逐一检视，主模块、数据流、DOM 依赖和权限边界如上。
+- 最高风险的网络边界、转载权限 fail-open 和 DOM 误报成功已有回归测试并修复。
+- 既有 Markdown、扩展 fixture、面板设置与新增网络/服务端测试均通过。
+- 本次未使用真实微信账号保存或发布，未发布、未部署、未推送。真实编辑器的线上回归需要由用户在自己的登录会话中执行，不应由自动化绕过。
