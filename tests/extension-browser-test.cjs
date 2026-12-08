@@ -32,11 +32,14 @@ let browser;
   await homePage.waitForSelector('.home-repost .moli-native-repost-entry');
   assert.equal(await homePage.locator('.home-repost .moli-native-repost-entry').getAttribute('title'), '选中文章后，墨流会自动打开转载配置');
   assert.equal(await homePage.locator('.moli-launcher').innerText(), '墨流转载');
+  // Test the native click listener without queuing a JavaScript URL navigation.
+  await homePage.locator('.home-repost').evaluate(element => {
+    element.addEventListener('click', event => event.preventDefault(), { once: true });
+  });
   await homePage.locator('.home-repost').click({ position: { x: 5, y: 5 } });
   assert.equal(await homePage.evaluate(() => window.repostOpened), 1);
   assert.ok(await homePage.evaluate(() => Number(window.moliStoredValues?.moliPendingRepost) > 0));
   await homePage.locator('.share_article_dialog').evaluate(element => { element.style.display = 'none'; });
-  await homePage.evaluate(() => { delete window.blockedJavascriptUrl; });
   await homePage.locator('.moli-launcher').click();
   assert.equal(await homePage.evaluate(() => window.repostOpened), 2);
   assert.equal(await homePage.evaluate(() => window.blockedJavascriptUrl), undefined);
