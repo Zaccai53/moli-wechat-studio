@@ -311,11 +311,72 @@ function serveFile(res, pathname) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+function requestError(message, status) {
+  return Object.assign(new Error(message), { status, closeConnection: true });
+}
+
+function normalizeHostname(value) {
+  const host = String(value || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return host.startsWith('::ffff:') ? host.slice(7) : host;
+}
+
+function requestUrl(req) {
+  const protocol = req.socket.encrypted ? 'https:' : 'http:';
+  let base;
   try {
-    if (pathname.startsWith('/api/')) await handleApi(req, res, pathname);
-    else serveFile(res, pathname);
+    if (!req.headers.host) throw new Error('Host required');
+    base = new URL(`${protocol}//${req.headers.host}`);
+    if (base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
+      throw new Error('Invalid authority');
+    }
+  } catch {
+    throw requestError('无效的请求 Host', 400);
+  }
+  const localAddress = normalizeHostname(req.socket.localAddress);
+  const allowedHosts = new Set([localAddress]);
+  if (localAddress === '::1' || localAddress.startsWith('127.')) {
+    for (const host of ['localhost', '127.0.0.1', '::1']) allowedHosts.add(host);
+  }
+  const configuredHost = normalizeHostname(HOST);
+  if (configuredHost && !['0.0.0.0', '::'].includes(configuredHost)) allowedHosts.add(configuredHost);
+  const port = Number(base.port || (protocol === 'https:' ? 443 : 80));
+  if (!allowedHosts.has(normalizeHostname(base.hostname)) || port !== req.socket.localPort) {
+    throw requestError('请求 Host 与当前编辑台地址不一致', 403);
+  }
+  let url;
+  try { url = new URL(req.url, base); }
+  catch { throw requestError('无效的请求地址', 400); }
+  if (url.origin !== base.origin) throw requestError('请求地址与当前编辑台不一致', 400);
+  return url;
+}
+
+function requireApiSource(req, url) {
+  if (req.method === 'GET' || req.method === 'HEAD') return;
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite && !['same-origin', 'none'].includes(fetchSite)) {
+    throw requestError('请求来源与当前编辑台不一致', 403);
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== url.origin) {
+    throw requestError('请求来源与当前编辑台不一致', 403);
+  }
+  if (origin === undefined && req.headers.referer) {
+    let refererOrigin;
+    try { refererOrigin = new URL(req.headers.referer).origin; }
+    catch { throw requestError('无效的请求来源', 403); }
+    if (refererOrigin !== url.origin) throw requestError('请求来源与当前编辑台不一致', 403);
+  }
+  const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (contentType !== 'application/json') throw requestError('请求必须使用 application/json', 415);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = requestUrl(req);
+    if (url.pathname.startsWith('/api/')) {
+      requireApiSource(req, url);
+      await handleApi(req, res, url.pathname);
+    } else serveFile(res, url.pathname);
   } catch (error) {
     if (!error.status || error.status >= 500) console.error(error);
     if (res.destroyed || req.aborted) return;

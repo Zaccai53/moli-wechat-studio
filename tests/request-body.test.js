@@ -32,7 +32,7 @@ function post(port, { headers = {}, chunks = [], finish = true } = {}) {
     let closed;
     const req = http.request({
       hostname: '127.0.0.1', port, path: '/api/wechat/import', method: 'POST',
-      agent: false, headers: { Connection: 'keep-alive', ...headers }
+      agent: false, headers: { Connection: 'keep-alive', 'Content-Type': 'application/json', ...headers }
     }, response => {
       receivedResponse = true;
       let body = '';

@@ -5,6 +5,7 @@ const http = require('node:http');
 const { fetchAllowedImport, startServer } = require('../server.js');
 
 test('local server binds to loopback by default', async t => {
+  t.mock.method(console, 'log', () => {});
   const running = startServer(0);
   t.after(() => new Promise((resolve, reject) => {
     running.close(error => error ? reject(error) : resolve());
@@ -54,6 +55,7 @@ test('server-side import bounds every upstream request', async t => {
 });
 
 test('local HTTP import returns a complete cleaned article and serves the shared browser module', async t => {
+  t.mock.method(console, 'log', () => {});
   const originalFetch = global.fetch;
   global.fetch = async () => ({
     status: 200, ok: true, url: 'https://mp.weixin.qq.com/s/synthetic',
