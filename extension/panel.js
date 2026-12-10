@@ -7,6 +7,9 @@ let tailImage = null;
 let markdownRevision = 0;
 let markdownFileRequest = 0;
 let tailImageRequest = 0;
+const editedSettings = new Set();
+let settingsLoadState = 'loading';
+const SETTINGS_READ_ERROR = '默认设置读取失败，未覆盖已存数据；当前输入仍保留，请先复制备份后重新打开面板';
 const DEFAULT_SETTINGS = {
   titleMode: 'prefix',
   customTitle: '',
@@ -34,14 +37,20 @@ function collectSettings() {
 
 async function persistSettings() {
   if (!globalThis.chrome?.storage?.local) return;
+  if (settingsLoadState !== 'ready') {
+    if (settingsLoadState === 'failed') showStatus(SETTINGS_READ_ERROR, true);
+    else showStatus('默认设置正在读取，当前输入暂未保存；请保持面板打开');
+    return;
+  }
   const settings = collectSettings();
   // chrome.storage.local has a finite quota; keep the active image in memory even when it is too large to persist.
   if (settings.tailImage?.dataUrl?.length > 5_500_000) settings.tailImage = null;
   try { await chrome.storage.local.set({ moliSettings: settings }); }
-  catch { showStatus('默认设置保存失败，可能是结尾图片过大', true); }
+  catch { showStatus('默认设置保存失败，当前输入仍保留；可继续编辑后重试', true); }
 }
 
-function schedulePersist() {
+function schedulePersist(field) {
+  if (typeof field === 'string') editedSettings.add(field);
   clearTimeout(persistTimer);
   persistTimer = setTimeout(persistSettings, 180);
 }
@@ -58,8 +67,10 @@ function setImageStatus(image) {
   node.classList.add('ready');
 }
 
-function applySettings(settings, { restoreImage = true } = {}) {
+function applySettings(settings, { preserve = [] } = {}) {
   const value = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  const current = collectSettings();
+  for (const field of preserve) value[field] = current[field];
   const titleRadio = document.querySelector(`input[name="titleMode"][value="${value.titleMode}"]`);
   if (titleRadio) titleRadio.checked = true;
   const positionRadio = document.querySelector(`input[name="nativePosition"][value="${value.nativePosition}"]`);
@@ -69,17 +80,24 @@ function applySettings(settings, { restoreImage = true } = {}) {
   $('#note').value = value.note || '';
   $('#insertBody').checked = value.insertBody !== false;
   $('#bodyNote').value = value.bodyNote || '';
-  if (restoreImage) {
-    tailImage = value.tailImage?.dataUrl ? value.tailImage : null;
-    setImageStatus(tailImage);
-  }
+  tailImage = value.tailImage?.dataUrl ? value.tailImage : null;
+  setImageStatus(tailImage);
 }
 
 async function loadSettings() {
   if (!globalThis.chrome?.storage?.local) return;
-  const imageRequest = tailImageRequest;
-  const stored = await chrome.storage.local.get('moliSettings');
-  applySettings(stored?.moliSettings, { restoreImage: imageRequest === tailImageRequest });
+  try {
+    const stored = await chrome.storage.local.get('moliSettings');
+    applySettings(stored?.moliSettings, { preserve: editedSettings });
+    settingsLoadState = 'ready';
+    if (editedSettings.size) {
+      showStatus('已读取默认设置，新输入已保留');
+      schedulePersist();
+    }
+  } catch {
+    settingsLoadState = 'failed';
+    showStatus(SETTINGS_READ_ERROR, true);
+  }
 }
 
 function request(action, payload = {}) {
@@ -191,6 +209,7 @@ $('#tailImageInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
   const request = ++tailImageRequest;
+  editedSettings.add('tailImage');
   event.target.value = '';
   if (file.size > 10 * 1024 * 1024) {
     showStatus('结尾图片不能超过 10MB，原有图片已保留', true);
@@ -206,7 +225,7 @@ $('#tailImageInput').addEventListener('change', async event => {
     if (request !== tailImageRequest) return;
     tailImage = { dataUrl, name: file.name, type: file.type };
     setImageStatus(tailImage);
-    schedulePersist();
+    schedulePersist('tailImage');
   } catch {
     if (request === tailImageRequest) showStatus('读取图片失败，原有图片已保留；请重新选择图片', true);
   }
@@ -217,15 +236,15 @@ $('#clearTailImage').addEventListener('click', () => {
   tailImage = null;
   $('#tailImageInput').value = '';
   setImageStatus(null);
-  schedulePersist();
+  schedulePersist('tailImage');
 });
 
 ['customTitle', 'noteTitle', 'note', 'bodyNote'].forEach(id => {
-  $(`#${id}`).addEventListener('input', schedulePersist);
+  $(`#${id}`).addEventListener('input', () => schedulePersist(id));
 });
-$('#insertBody').addEventListener('change', schedulePersist);
+$('#insertBody').addEventListener('change', () => schedulePersist('insertBody'));
 document.querySelectorAll('input[name="titleMode"], input[name="nativePosition"]').forEach(input => {
-  input.addEventListener('change', schedulePersist);
+  input.addEventListener('change', () => schedulePersist(input.name));
 });
 
 $('#applyButton').addEventListener('click', () => run($('#applyButton'), 'APPLY_MARKDOWN', {

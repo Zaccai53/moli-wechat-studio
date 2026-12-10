@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { panel: importNames } = require('./import-order-fixture.js');
+const { names: settingsNames } = require('./settings-load-fixture.js');
 
 let browser;
 
@@ -66,15 +67,25 @@ let browser;
   await page.waitForTimeout(500);
   assert.equal(await page.locator('#status').isVisible(), false);
   await page.close();
-  for (const name of importNames) {
+  const scenarios = [
+    ...importNames.map(name => ({ fixture: 'MoliImportOrderTests', method: 'runPanel', name })),
+    ...settingsNames.map(name => ({ fixture: 'MoliSettingsLoadTests', method: 'run', name }))
+  ];
+  for (const scenario of scenarios) {
     const current = await browser.newPage();
     try {
       await current.addInitScript(() => {
         window.moliImportErrors = [];
+        window.moliSavedSettings = [];
+        window.moliFailSettingWrites = false;
         addEventListener('error', event => { moliImportErrors.push(event.message); event.preventDefault(); });
         addEventListener('unhandledrejection', event => { moliImportErrors.push(String(event.reason)); event.preventDefault(); });
         window.chrome = { storage: { local: {
-          get: () => new Promise(resolve => { window.moliReleaseSettings = resolve; }), set: async () => {}
+          get: () => new Promise((resolve, reject) => { window.moliReleaseSettings = resolve; window.moliRejectSettings = reject; }),
+          set: async items => {
+            if (moliFailSettingWrites) throw new Error('synthetic write failure');
+            moliSavedSettings.push(JSON.parse(JSON.stringify(items.moliSettings)));
+          }
         } } };
         addEventListener('message', event => {
           if (event.data?.source !== 'moli-panel') return;
@@ -84,8 +95,9 @@ let browser;
       });
       await current.goto(`file://${path.join(__dirname, '../extension/panel.html')}`);
       await current.addScriptTag({ path: path.join(__dirname, 'import-order-fixture.js') });
-      await current.evaluate(name => MoliImportOrderTests.runPanel(name), name);
-      console.log(`panel import order: ${name}: passed`);
+      await current.addScriptTag({ path: path.join(__dirname, 'settings-load-fixture.js') });
+      await current.evaluate(({ fixture, method, name }) => window[fixture][method](name), scenario);
+      console.log(`panel: ${scenario.name}: passed`);
     } finally { await current.close(); }
   }
   await browser.close();
