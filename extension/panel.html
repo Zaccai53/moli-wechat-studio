@@ -48,6 +48,7 @@
         <div class="model-tools">
           <div class="model-toolbar"><button id="generateNote" type="button">根据原文生成荐语</button><button id="cancelGenerate" type="button" hidden>取消等待</button></div>
           <p id="modelStatus" role="status">连接模型后，可根据文章内容生成荐语。</p>
+          <p id="modelSavedConnection" class="model-hint">正在载入模型连接…</p>
           <div id="noteCandidate" hidden><p>生成期间你修改了内容，以下荐语尚未替换当前输入。</p><blockquote id="candidateText"></blockquote><button id="acceptCandidate" type="button">采用这段荐语</button></div>
           <details id="modelSettings">
             <summary>模型连接 <span id="modelConnectionBadge">未配置</span></summary>
@@ -68,7 +69,7 @@
                 <p class="model-hint">{{prompt}} 包含荐语要求与原文；也可分别使用 {{system}}、{{article}}、{{title}}。支持非流式 JSON 文本接口；特殊签名、OAuth 或异步任务需另做适配。</p>
               </div>
             </details>
-            <div class="model-buttons"><button id="saveModel" type="button">保存连接</button><button id="testModel" type="button">测试已保存连接</button><button id="clearModel" type="button">删除连接</button></div>
+            <div class="model-buttons"><button id="saveModel" type="button">保存连接</button><button id="loadModel" type="button" title="以保存的连接替换当前输入">载入已保存连接</button><button id="testModel" type="button">测试已保存连接</button><button id="clearModel" type="button">删除连接</button></div>
             <p class="model-hint">测试会调用一次模型并可能计费；生成失败不自动重试。更换接口域名时须重新填写密钥。</p>
           </details>
           <details><summary>文章内容（无法自动读取时填写）</summary><label>供本次生成使用的原文<textarea id="modelArticle" rows="6" placeholder="粘贴需要推荐的文章正文，不会保存为默认值。"></textarea></label></details>

@@ -1,5 +1,5 @@
 (function expose(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.MoliModelPanelTests=factory();})(globalThis,function(){
- const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation'];
+ const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation','connection: stale generate','connection: stale save','connection: stale clear','connection: stale test','connection: load current profile','connection: changed during request','connection: stale candidate','connection: stale automatic action','connection: typing during save','connection: typing during load','connection: typing during clear','connection: single flight','connection: stale empty snapshot'];
  const $=selector=>document.querySelector(selector),assert=(value,message)=>{if(!value)throw Error(message);};
  const input=(selector,value)=>{$(selector).value=value;$(selector).dispatchEvent(new Event('input',{bubbles:true}));};
  async function until(predicate){const end=Date.now()+6000;while(!predicate()){if(Date.now()>end)throw Error('model UI did not settle');await new Promise(resolve=>setTimeout(resolve,10));}}
@@ -7,9 +7,54 @@
   $('#modelSettings').open=true;input('#modelEndpoint',location.origin+'/v1');input('#modelName','arbitrary-vendor:model-v42');input('#modelKey','fixture-synthetic-key');
   $('#modelProtocol').value=protocol;$('#modelProtocol').dispatchEvent(new Event('change',{bubbles:true}));
   for(const [selector,value]of Object.entries(extra))input(selector,value);
-  $('#saveModel').click();await until(()=>!$('#saveModel').disabled);assert($('#modelConnectionBadge').textContent.includes('已保存'),'connection was not saved');
+  $('#saveModel').click();await new Promise(resolve=>requestAnimationFrame(resolve));await until(()=>!$('#saveModel').disabled);assert($('#modelConnectionBadge').textContent.includes('已保存'),'connection was not saved');
  }
  async function generate(){ $('#generateNote').click();await new Promise(resolve=>requestAnimationFrame(resolve));await until(()=>!$('#generateNote').disabled); }
+ async function connectionCase(name,state){
+  const settle=async id=>{await new Promise(resolve=>requestAnimationFrame(resolve));await until(()=>!$('#'+id).disabled);};
+  const newer=async()=>{const saved=await state.service.get();return state.service.save({...saved,model:'model-B',endpoint:location.origin+'/new/v1',apiKey:'synthetic-new-key'},{expectedRevision:saved.revision});};
+  if(name==='connection: stale empty snapshot'){
+   const current=await state.service.get();await state.service.clear({expectedRevision:current.revision});$('#loadModel').click();await settle('loadModel');
+   await state.service.save({...current,model:'model-B',apiKey:'synthetic-new-key'},{expectedRevision:null});input('#modelEndpoint',location.origin+'/draft/v1');input('#modelKey','synthetic-draft-key');input('#modelName','retained-draft');$('#saveModel').click();await settle('saveModel');
+   assert((await state.service.get()).model==='model-B'&&$('#modelName').value==='retained-draft','empty snapshot replaced current profile or erased input');assert($('#modelConnectionBadge').textContent.includes('重新载入'),'stale empty snapshot appeared unconfigured');
+  }else if(name.startsWith('connection: stale ') && !name.endsWith('candidate') && !name.endsWith('automatic action')){
+   await newer();if(name.endsWith('save'))input('#modelName','尚未保存的草稿');
+   const id={generate:'generateNote',save:'saveModel',clear:'clearModel',test:'testModel'}[name.split(' ').at(-1)];
+   $('#'+id).click();await settle(id);
+   assert(state.calls.length===0,'stale panel sent a paid request');assert((await state.service.get()).model==='model-B','stale panel replaced or deleted the new profile');
+   assert($('#modelConnectionBadge').textContent.includes('重新载入'),'stale connection was not identified');
+   if(name.endsWith('save'))assert($('#modelName').value==='尚未保存的草稿','stale save erased draft');
+  }else if(name==='connection: load current profile'){
+   await newer();$('#loadModel').click();await settle('loadModel');assert($('#modelName').value==='model-B','load did not replace draft');assert($('#modelKey').value==='','load echoed key');
+   await generate();assert(state.calls.length===1&&state.calls[0].model==='model-B'&&state.calls[0].path.includes('/new/v1/'),'loaded connection did not match actual request');
+   assert($('#modelSavedConnection').textContent.includes('model-B'),'saved profile identity missing');
+  }else if(name==='connection: changed during request'){
+   state.hold=true;$('#generateNote').click();await until(()=>state.release);await newer();state.release();await settle('generateNote');
+   assert($('#note').value==='原有默认荐语','old connection response was applied');assert(state.calls.length===1,'old request retargeted or retried');assert($('#modelConnectionBadge').textContent.includes('重新载入'),'changed connection hidden');
+  }else if(name==='connection: stale candidate'){
+   state.hold=true;$('#generateNote').click();await until(()=>state.release);input('#note','我保留的手写荐语');state.release();await until(()=>!$('#noteCandidate').hidden);
+   await newer();$('#acceptCandidate').click();await until(()=>$('#noteCandidate').hidden);assert($('#note').value==='我保留的手写荐语','candidate from an old connection was applied');assert(state.calls.length===1,'candidate adoption made a paid request');
+  }else if(name==='connection: stale automatic action'){
+   await newer();$('#searchNativeButton').click();await settle('searchNativeButton');assert(state.calls.length===0,'stale automatic action called a model');assert(!state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'),'stale automatic action continued into editor');
+  }else if(name==='connection: typing during save'){
+   input('#modelName','submitted-model');state.holdPermission=true;$('#saveModel').click();await until(()=>state.releasePermission);
+   input('#modelName','continued-draft');input('#modelKey','new-unsaved-key');state.releasePermission();await settle('saveModel');
+   assert((await state.service.get()).model==='submitted-model','save did not use click-time snapshot');assert($('#modelName').value==='continued-draft'&&$('#modelKey').value==='new-unsaved-key','continued typing was erased');assert($('#modelSavedConnection').textContent.includes('submitted-model'),'actual saved identity not shown');
+   assert((await state.vault.get()).apiKey!=='new-unsaved-key','new unsubmitted key was silently saved');
+  }else if(name==='connection: typing during load'){
+   await newer();state.holdConfigRead=true;$('#loadModel').click();await until(()=>state.releaseConfigRead);
+   input('#modelName','continued-draft');input('#modelKey','new-unsaved-key');state.releaseConfigRead();await settle('loadModel');
+   assert($('#modelName').value==='continued-draft'&&$('#modelKey').value==='new-unsaved-key','load erased continued typing');assert($('#modelSavedConnection').textContent.includes('model-B'),'loaded snapshot identity not shown');
+  }else if(name==='connection: typing during clear'){
+   state.holdClear=true;$('#clearModel').click();await until(()=>state.releaseClear);input('#modelName','new-draft');input('#modelKey','new-unsaved-key');state.releaseClear();await settle('clearModel');
+   assert(await state.service.get()===null,'clear did not delete saved profile');assert($('#modelName').value==='new-draft'&&$('#modelKey').value==='new-unsaved-key','clear erased continued typing');
+  }else if(name==='connection: single flight'){
+   let saves=0;const save=state.service.save;state.service.save=(...args)=>{saves++;return save(...args);};
+   state.holdPermission=true;input('#modelName','single-save');$('#saveModel').click();await until(()=>state.releasePermission);
+   $('#saveModel').click();$('#clearModel').dispatchEvent(new MouseEvent('click'));await new Promise(resolve=>requestAnimationFrame(resolve));state.releasePermission();await settle('saveModel');
+   assert(saves===1,'double click submitted twice');assert((await state.service.get()).model==='single-save','another connection action raced with save');
+  }
+ }
  async function run(name){
   assert(names.includes(name),'unknown model case');await window.moliModelFixtureReady;
   const state=window.moliModelFixture;await until(()=>$('#editorBadge').textContent==='编辑器已连接');activateTab('repost');
@@ -40,7 +85,7 @@
   }else if(name==='API failure preserves note and search'){
    state.fail=true;$('#searchNativeButton').click();await until(()=>state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'));assert($('#note').value==='原有默认荐语','failure erased existing note');assert($('#modelStatus').textContent.includes('429'),'failure hidden');assert(state.calls.length===1,'failure retried automatically');
   }else if(name==='permission denial preserves old connection'){
-   state.deny=true;input('#modelEndpoint','https://other-synthetic.example/v1');input('#modelKey','replacement-fixture-key');$('#saveModel').click();await until(()=>!$('#saveModel').disabled);assert((await state.service.get()).endpoint===location.origin+'/v1','denied connection replaced old config');assert(state.calls.length===0,'denied config called endpoint');
+   state.deny=true;input('#modelEndpoint','https://other-synthetic.example/v1');input('#modelKey','replacement-fixture-key');$('#saveModel').click();await new Promise(resolve=>requestAnimationFrame(resolve));await until(()=>!$('#saveModel').disabled);assert((await state.service.get()).endpoint===location.origin+'/v1','denied connection replaced old config');assert(state.calls.length===0,'denied config called endpoint');
   }else if(name==='missing and long article stop before API'){
    input('#modelArticle','');await generate();assert(state.calls.length===0,'missing article called model');input('#modelArticle','文'.repeat(60001));await generate();assert(state.calls.length===0,'long article called model');assert($('#modelStatus').textContent.includes('6 万'),'long article explanation missing');
   }else if(name==='public article text is extracted inertly'){
@@ -50,6 +95,7 @@
   }else if(name==='generated note survives remote defaults'){
    await generate();const text=$('#note').value;state.emitDefaults({note:'另一面板默认值',customTitle:'远端新标题'});assert($('#note').value===text,'remote default replaced current article recommendation');assert($('#customTitle').value==='远端新标题','untouched default stopped updating');
   }
+  if(name.startsWith('connection:'))await connectionCase(name,state);
   assert(state.errors.length===0,'uncaught model error: '+state.errors.join(';'));
   return {name,passed:true,note:$('#note').value,status:$('#modelStatus').textContent,modelRequests:state.calls.map(x=>({path:x.path,model:x.model})),actions:state.actions.map(x=>({action:x.action,note:x.payload?.note})),defaultNote:state.settings.moliSettings.note};
  }

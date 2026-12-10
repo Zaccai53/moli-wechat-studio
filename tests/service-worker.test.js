@@ -136,9 +136,11 @@ test('trusted panel model requests use the worker adapter without exposing its s
     chrome.permissions={contains:async()=>true};
     const sender={id:chrome.runtime.id,url:chrome.runtime.getURL('panel.html')};
     const send=message=>new Promise(resolve=>assert.equal(listener(message,sender,resolve),true));
-    const saved=await send({type:'MOLI_MODEL_SAVE',config:{endpoint:'https://custom.example/v1',protocol:'chat',model:'any-model',auth:'bearer',apiKey:'synthetic-key'}});
+    const saved=await send({type:'MOLI_MODEL_SAVE',expectedRevision:null,config:{endpoint:'https://custom.example/v1',protocol:'chat',model:'any-model',auth:'bearer',apiKey:'synthetic-key'}});
     assert.equal(saved.ok,true);assert.equal(saved.config.hasKey,true);assert.equal(saved.config.apiKey,undefined);
-    assert.equal((await send({type:'MOLI_MODEL_GENERATE',article:{text:'合成原文'}})).text,'合成荐语');
-    await send({type:'MOLI_MODEL_CLEAR'});assert.equal((await send({type:'MOLI_MODEL_GET'})).config,null);
+    assert.equal((await send({type:'MOLI_MODEL_GENERATE',expectedRevision:saved.config.revision,article:{text:'合成原文'}})).text,'合成荐语');
+    const stale=await send({type:'MOLI_MODEL_GENERATE',article:{text:'不应发给模型'}});
+    assert.equal(stale.ok,false);assert.equal(stale.errorCode,'connection_changed');
+    await send({type:'MOLI_MODEL_CLEAR',expectedRevision:saved.config.revision});assert.equal((await send({type:'MOLI_MODEL_GET'})).config,null);
   } finally {delete global.MoliModelVault;}
 });

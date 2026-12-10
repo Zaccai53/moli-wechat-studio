@@ -17,18 +17,18 @@ window.moliModelFixtureReady=(async()=>{
   try{if(state.fail)return new Response('fixture failure',{status:429});return await fetch(url,options);}finally{state.completed++;}
  }});
 })();
-window.chrome={storage:{local:backend,onChanged:{addListener:listener=>listeners.push(listener)}},permissions:{request:async()=>!state.deny},runtime:{sendMessage:async message=>{
+window.chrome={storage:{local:backend,onChanged:{addListener:listener=>listeners.push(listener)}},permissions:{request:async()=>{if(state.holdPermission)await new Promise(resolve=>state.releasePermission=resolve);return !state.deny;}},runtime:{sendMessage:async message=>{
  if(message.type==='MOLI_SAVE_SETTINGS')return{ok:true,...await writer.save(message.patch)};
  if(message.type==='MOLI_FETCH_ARTICLE')return{ok:true,html:'<meta property="og:title" content="合成公开原文"><div id="js_content"><p>仅来自文章的合成正文</p><script>恶意脚本<\\/script><img src="https://must-not-load.example/a.png"></div>'};
  await window.moliModelFixtureReady;
  try{
- if(message.type==='MOLI_MODEL_GET')return{ok:true,config:await state.service.get()};
- if(message.type==='MOLI_MODEL_SAVE')return{ok:true,config:await state.service.save(message.config)};
- if(message.type==='MOLI_MODEL_CLEAR'){await state.service.clear();return{ok:true};}
- if(message.type==='MOLI_MODEL_TEST')return{ok:true,...await state.service.generate(null,{test:true})};
- if(message.type==='MOLI_MODEL_GENERATE')return{ok:true,...await state.service.generate(message.article)};
+ if(message.type==='MOLI_MODEL_GET'){const config=await state.service.get();if(state.holdConfigRead){state.holdConfigRead=false;await new Promise(resolve=>state.releaseConfigRead=resolve);}return{ok:true,config};}
+ if(message.type==='MOLI_MODEL_SAVE')return{ok:true,config:await state.service.save(message.config,{expectedRevision:message.expectedRevision})};
+ if(message.type==='MOLI_MODEL_CLEAR'){if(state.holdClear)await new Promise(resolve=>state.releaseClear=resolve);await state.service.clear({expectedRevision:message.expectedRevision});return{ok:true};}
+ if(message.type==='MOLI_MODEL_TEST')return{ok:true,...await state.service.generate(null,{test:true,expectedRevision:message.expectedRevision})};
+ if(message.type==='MOLI_MODEL_GENERATE')return{ok:true,...await state.service.generate(message.article,{expectedRevision:message.expectedRevision})};
  throw Error('unexpected fixture message');
- }catch(error){return{ok:false,error:MoliModelApi.errorMessage(error)};}
+ }catch(error){return{ok:false,error:MoliModelApi.errorMessage(error),errorCode:MoliModelApi.errorCode(error)};}
 }}};
 addEventListener('message',event=>{if(event.data?.source!=='moli-panel')return;const {requestId,action,payload}=event.data;state.actions.push({action,payload});let result={titleEditor:true,bodyEditor:true};let ok=true,error='';if(action==='GET_REPOST_ARTICLE'){if(state.native)result=state.native;else{ok=false;error='请先选择转载原文或粘贴文章内容';}}postMessage({source:'moli-host',requestId,ok,error,result},'*');});
 `;

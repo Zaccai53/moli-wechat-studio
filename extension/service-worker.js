@@ -25,12 +25,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     let operation;
     if (message.type === 'MOLI_MODEL_GET') operation = modelService.get().then(config => ({ config }));
-    if (message.type === 'MOLI_MODEL_SAVE') operation = modelService.save(message.config).then(config => ({ config }));
-    if (message.type === 'MOLI_MODEL_CLEAR') operation = modelService.clear().then(() => ({}));
-    if (message.type === 'MOLI_MODEL_GENERATE') operation = modelService.generate(message.article);
-    if (message.type === 'MOLI_MODEL_TEST') operation = modelService.generate(null, { test: true });
+    if (message.type === 'MOLI_MODEL_SAVE') operation = modelService.save(message.config, { expectedRevision: message.expectedRevision }).then(config => ({ config }));
+    if (message.type === 'MOLI_MODEL_CLEAR') operation = modelService.clear({ expectedRevision: message.expectedRevision }).then(() => ({}));
+    if (message.type === 'MOLI_MODEL_GENERATE') operation = modelService.generate(message.article, { expectedRevision: message.expectedRevision });
+    if (message.type === 'MOLI_MODEL_TEST') operation = modelService.generate(null, { test: true, expectedRevision: message.expectedRevision });
     operation.then(result => sendResponse({ ok: true, ...result }))
-      .catch(error => sendResponse({ ok: false, error: modelApi.errorMessage(error) }));
+      .catch(error => sendResponse({ ok: false, error: modelApi.errorMessage(error), errorCode: modelApi.errorCode(error) }));
     return true;
   }
   if (message?.type === 'MOLI_SAVE_SETTINGS') {
