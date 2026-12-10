@@ -353,7 +353,7 @@ let browser;
 
   await page.addScriptTag({ path: path.join(__dirname, 'native-actions-fixture.js') });
   const nativeActions = await page.evaluate(() => MoliNativeActionTests.run());
-  assert.equal(nativeActions.length, 23);
+  assert.equal(nativeActions.length, 26);
   assert.equal((await request('SAVE_DRAFT')).confirmed, true);
   assert.equal((await request('OPEN_PUBLISH')).confirmed, true);
   assert.equal(await page.evaluate(() => window.saved), 1);

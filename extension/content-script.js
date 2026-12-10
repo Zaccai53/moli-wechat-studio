@@ -984,7 +984,7 @@
     };
   }
 
-  const NATIVE_DIALOG_SELECTOR = '[role="dialog"], .weui-desktop-dialog, .weui-desktop-dialog__wrp, .dialog_wrp';
+  const NATIVE_DIALOG_SELECTOR = 'dialog, [role="dialog"], [aria-modal="true"], .weui-desktop-dialog, .weui-desktop-dialog__wrp, .dialog_wrp';
   const NATIVE_FEEDBACK_SELECTOR = `${NATIVE_DIALOG_SELECTOR}, [role="alert"], [role="status"], .weui-desktop-toast, .weui-desktop-msg, .tips_global, .page_msg`;
   let nativeActionBusy = false;
 
@@ -1076,6 +1076,12 @@
     if (!control.visible) throw new Error(`“${label}”按钮当前不可见，请先打开正确的公众号编辑页面`);
     if (!control.button) throw new Error(`“${label}”按钮当前不可用，请先处理公众号页面提示`);
     const button = control.button;
+    if (kind === 'publish') {
+      const text = String(button.innerText || button.value || button.getAttribute('aria-label') || button.textContent || '').replace(/\s+/g, '');
+      if (button.closest(NATIVE_DIALOG_SELECTOR) || !['发表', '发布'].includes(text)) {
+        throw new Error('无法确认此控件是发表入口，最终发表确认请在公众号页面自行操作');
+      }
+    }
     ensureNativeActionTarget(button, label);
     nativeActionBusy = true;
     try {

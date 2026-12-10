@@ -7,7 +7,8 @@
     'covered control', 'extension overlay',
     'hidden first control', 'confirmed save',
     'stale save feedback', 'editor text is not feedback', 'secondary editor text is not feedback', 'save failure',
-    'publish dialog', 'existing publish dialog', 'publish failure', 'unconfirmed publish',
+    'publish dialog', 'existing publish dialog', 'final confirmation label', 'unknown publish label', 'semantic publish dialog',
+    'publish failure', 'unconfirmed publish',
     'concurrent actions', 'missing control'
   ];
 
@@ -156,6 +157,20 @@
           feedback('确认发表', true);
           const result = await request('OPEN_PUBLISH');
           assert(result.alreadyOpen && window.published === 0, 'existing dialog caused a duplicate click');
+        } else if (name === 'final confirmation label' || name === 'unknown publish label') {
+          publish.textContent = name === 'final confirmation label' ? '确认发表' : '继续';
+          publish.onclick = () => { window.confirmedPublish += 1; };
+          await reject('OPEN_PUBLISH', /无法确认此控件|最终发表确认/);
+          assert(window.confirmedPublish === 0, 'final or unknown publish control was clicked');
+        } else if (name === 'semantic publish dialog') {
+          const dialog = document.createElement('dialog');
+          dialog.dataset.moliNativeTest = 'true'; dialog.open = true;
+          dialog.textContent = '确认发表';
+          document.querySelector('#js_send').replaceWith(dialog);
+          const wrapper = document.createElement('span'); wrapper.id = 'js_send';
+          wrapper.append(publish); dialog.append(wrapper);
+          publish.onclick = () => { window.confirmedPublish += 1; };
+          assert((await request('OPEN_PUBLISH')).alreadyOpen && window.confirmedPublish === 0, 'semantic dialog final action was clicked');
         } else if (name === 'publish failure') {
           publish.onclick = () => feedback('发表失败，权限不足');
           await reject('OPEN_PUBLISH', /发表失败/);
