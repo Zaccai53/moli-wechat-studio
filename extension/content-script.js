@@ -105,46 +105,98 @@
   const PENDING_PUBLIC_FALLBACK_KEY = 'moliPendingPublicFallback';
   let pendingNativeApplyMemory = null;
   let pendingNativeApplyRunning = false;
+  let pendingNativeApplyGeneration = 0;
+  let pendingNativeApplyCleared = false;
+  let pendingNativeApplyWaitKey = '';
+  let pendingNativeApplyExpiryTimer;
+  let pendingNativeApplyRetryTimer;
+  let pendingNativeStateWrites = Promise.resolve();
+  let pendingActionTimer;
   let pendingPublicFallbackMemory = null;
   let pendingPublicFallbackRunning = false;
 
   function activePendingNativeApply(record) {
     const startedAt = Number(record?.startedAt || 0);
-    return startedAt > 0 && Date.now() - startedAt < PENDING_NATIVE_APPLY_TTL
+    const age = Date.now() - startedAt;
+    return startedAt > 0 && age >= 0 && age < PENDING_NATIVE_APPLY_TTL
       ? record
       : null;
   }
 
   async function rememberPendingNativeApply(payload) {
+    const generation = ++pendingNativeApplyGeneration;
     const record = { startedAt: Date.now(), payload };
     pendingNativeApplyMemory = record;
-    if (!chrome.storage?.local) return;
-    try {
-      await chrome.storage.local.set({ [PENDING_NATIVE_APPLY_KEY]: record });
-    } catch {
-      // Keep one-click continuation working in the current page when a large
-      // tail image exceeds Chrome's storage quota. A navigation fallback still
-      // preserves all text settings and reports that the image was omitted.
-      const fallback = {
-        startedAt: record.startedAt,
-        payload: { ...payload, tailImage: null },
-        tailImageOmitted: Boolean(payload.tailImage)
-      };
-      await chrome.storage.local.set({ [PENDING_NATIVE_APPLY_KEY]: fallback }).catch(() => {});
-    }
+    pendingNativeApplyCleared = false;
+    pendingNativeApplyWaitKey = '';
+    clearTimeout(pendingNativeApplyRetryTimer);
+    armPendingNativeExpiry(record);
+    if (chrome.storage?.local) await writePendingNativeState(async () => {
+      try {
+        await chrome.storage.local.set({ [PENDING_NATIVE_APPLY_KEY]: record });
+      } catch {
+        // Keep continuation working in this page if the full image cannot be
+        // stored. Navigation still preserves text and reports the omitted image.
+        const fallback = {
+          startedAt: record.startedAt,
+          payload: { ...payload, tailImage: null },
+          tailImageOmitted: Boolean(payload.tailImage)
+        };
+        await chrome.storage.local.set({ [PENDING_NATIVE_APPLY_KEY]: fallback }).catch(() => {});
+      }
+    });
+    if (generation === pendingNativeApplyGeneration) schedulePendingActions();
+    return generation;
   }
 
   async function pendingNativeApply() {
     const memoryRecord = activePendingNativeApply(pendingNativeApplyMemory);
     if (memoryRecord) return memoryRecord;
-    if (!chrome.storage?.local) return null;
+    if (pendingNativeApplyCleared || !chrome.storage?.local) return null;
+    const generation = pendingNativeApplyGeneration;
     const stored = await chrome.storage.local.get(PENDING_NATIVE_APPLY_KEY);
-    return activePendingNativeApply(stored?.[PENDING_NATIVE_APPLY_KEY]);
+    if (generation !== pendingNativeApplyGeneration || pendingNativeApplyCleared) {
+      return activePendingNativeApply(pendingNativeApplyMemory);
+    }
+    const record = activePendingNativeApply(stored?.[PENDING_NATIVE_APPLY_KEY]);
+    if (record) return record;
+    if (pendingNativeApplyMemory || stored?.[PENDING_NATIVE_APPLY_KEY]) {
+      await clearPendingNativeApply();
+      showHostNotice('自动增补待办已失效，请检查稿件后重新应用设置', true);
+    }
+    return null;
   }
 
   async function clearPendingNativeApply() {
+    const generation = ++pendingNativeApplyGeneration;
     pendingNativeApplyMemory = null;
-    if (chrome.storage?.local) await chrome.storage.local.remove(PENDING_NATIVE_APPLY_KEY).catch(() => {});
+    pendingNativeApplyCleared = true;
+    if (pendingNativeApplyWaitKey) notice.classList.remove('is-visible');
+    pendingNativeApplyWaitKey = '';
+    clearTimeout(pendingNativeApplyExpiryTimer);
+    clearTimeout(pendingNativeApplyRetryTimer);
+    if (chrome.storage?.local) await writePendingNativeState(() => chrome.storage.local.remove(PENDING_NATIVE_APPLY_KEY)).catch(() => {});
+    return generation;
+  }
+
+  function writePendingNativeState(write) {
+    const operation = pendingNativeStateWrites.then(write);
+    pendingNativeStateWrites = operation.catch(() => {});
+    return operation;
+  }
+
+  function armPendingNativeExpiry(record) {
+    clearTimeout(pendingNativeApplyExpiryTimer);
+    const remaining = PENDING_NATIVE_APPLY_TTL - (Date.now() - record.startedAt);
+    pendingNativeApplyExpiryTimer = setTimeout(schedulePendingActions, Math.max(1, remaining + 1));
+  }
+
+  function schedulePendingActions() {
+    clearTimeout(pendingActionTimer);
+    pendingActionTimer = setTimeout(() => {
+      maybeApplyPendingNativeRepost();
+      maybeHandlePendingPublicFallback();
+    }, 350);
   }
 
   async function storePendingPublicFallback(record) {
@@ -639,6 +691,7 @@
       mode,
       modalVisible,
       ready,
+      readOnly: readOnlyTipVisible,
       canModify: ready && Boolean(findBodyEditor()) && !readOnlyTipVisible
     };
   }
@@ -852,34 +905,112 @@
     };
   }
 
-  async function applyNativeRepostReady(payload, options = {}) {
-    const repost = nativeRepostState();
-    if (!repost.ready) throw new Error('转载原文仍在载入，请稍后重试');
-    await clearPendingPublicFallback();
-    const titleField = findFirst(SELECTORS.nativeRepostTitle);
-    const contentField = findFirst(SELECTORS.nativeRepostContent);
-    if (!titleField || !contentField) {
-      throw new Error('当前不是公众号原生转载编辑状态，未找到“编者荐语”字段');
+  function nativeRepostNotReady(message) {
+    const error = new Error(message);
+    error.code = 'MOLI_REPOST_NOT_READY';
+    return error;
+  }
+
+  function nativeEditableReady(element, contentEditable) {
+    return Boolean(element && nativeActionVisible(element, false) && nativeActionEnabled(element)
+      && !element.readOnly && (!contentEditable || element.isContentEditable
+        || element.ownerDocument.designMode?.toLowerCase() === 'on'));
+  }
+
+  function readyNativeField(selectors, contentEditable) {
+    for (const selector of selectors) {
+      const field = [...document.querySelectorAll(selector)].find(node => nativeEditableReady(node, contentEditable));
+      if (field) return field;
     }
+    return null;
+  }
+
+  function readyNativeBody() {
+    const direct = readyNativeField(SELECTORS.bodyEditor, true);
+    if (direct) return direct;
+    for (const frame of document.querySelectorAll('#edui1_iframeholder iframe, iframe[id^="ueditor_"]')) {
+      if (!nativeActionVisible(frame, false)) continue;
+      try {
+        const doc = frame.contentDocument;
+        const candidates = [...(doc?.querySelectorAll('[contenteditable="true"]') || [])];
+        if (doc?.designMode?.toLowerCase() === 'on') candidates.push(doc.body);
+        const field = candidates.find(node => nativeEditableReady(node, true));
+        if (field) return field;
+      } catch { /* Cross-origin editors cannot be inspected or safely changed. */ }
+    }
+    return null;
+  }
+
+  function nativeRepostTargets() {
+    const repost = nativeRepostState();
+    if (!repost.ready) throw nativeRepostNotReady('转载原文仍在载入');
+    const titleField = readyNativeField(SELECTORS.nativeRepostTitle, false);
+    const contentField = readyNativeField(SELECTORS.nativeRepostContent, true);
+    if (!titleField || !contentField) throw nativeRepostNotReady('编者荐语编辑器尚未就绪');
+    let bodyEditor = null;
+    let articleTitleField = null;
+    if (!repost.readOnly) {
+      bodyEditor = readyNativeBody();
+      if (!bodyEditor) throw nativeRepostNotReady('正文编辑器尚未就绪');
+      articleTitleField = readyNativeField(SELECTORS.titleEditor, true) || readyNativeField(SELECTORS.hiddenTitle, false);
+      if (!articleTitleField) throw nativeRepostNotReady('文章标题栏尚未就绪');
+    }
+    return { repost: { ...repost, canModify: !repost.readOnly }, titleField, contentField, bodyEditor, articleTitleField };
+  }
+
+  async function applyNativeRepostReady(payload, options = {}) {
+    const targets = nativeRepostTargets();
+    const { repost, titleField, contentField, bodyEditor, articleTitleField } = targets;
+    const oldTitle = articleTitleField?.isContentEditable ? articleTitleField.textContent : articleTitleField?.value;
+    const desiredTitle = repost.canModify ? transformedTitle(oldTitle, payload) : '';
+    let bodyWriteStarted = false;
+    const ensureCurrent = () => {
+      if (options.isCurrent && !options.isCurrent()) {
+        const error = new Error('该增补请求已被新操作替代');
+        error.code = 'MOLI_REPOST_CANCELLED';
+        throw error;
+      }
+      try {
+        const current = nativeRepostTargets();
+        if (current.titleField !== titleField || current.contentField !== contentField
+          || current.bodyEditor !== bodyEditor || current.articleTitleField !== articleTitleField
+          || current.repost.canModify !== repost.canModify) throw nativeRepostNotReady('原生编辑器正在重新载入');
+      } catch (error) {
+        if (bodyWriteStarted && error.code === 'MOLI_REPOST_NOT_READY') {
+          throw new Error('正文写入时编辑器发生变化，请检查当前稿件后手动重新应用');
+        }
+        throw error;
+      }
+    };
+    ensureCurrent();
+    await clearPendingPublicFallback();
+    ensureCurrent();
     const recommendationTitle = (payload.noteTitle || '编者荐语').slice(0, 10);
     const recommendationContent = (payload.note || '').slice(0, 120);
     await setNativeValueVerified(titleField, recommendationTitle, '荐语标题未能写入公众号编辑器');
+    ensureCurrent();
     await replaceEditableVerified(
       contentField,
       MoliMarkdown.escapeHtml(recommendationContent),
       recommendationContent,
       '荐语正文未能写入公众号编辑器'
     );
+    ensureCurrent();
     const warnings = [];
     if (repost.canModify) {
-      const oldTitle = currentTitle();
-      const newTitle = transformedTitle(oldTitle, payload);
-      if (newTitle !== oldTitle) await setTitle(newTitle);
+      if (desiredTitle !== oldTitle) {
+        if (articleTitleField.isContentEditable) {
+          await replaceEditableVerified(articleTitleField, MoliMarkdown.escapeHtml(desiredTitle), desiredTitle, '标题未能写入公众号编辑器');
+        } else {
+          await setNativeValueVerified(articleTitleField, desiredTitle, '标题未能写入公众号编辑器');
+        }
+      }
       else warnings.push('标题增补已存在，已跳过重复添加。');
+      ensureCurrent();
     }
     if (payload.insertBody) {
       if (repost.canModify) {
-        const bodyEditor = findBodyEditor();
+        bodyWriteStarted = true;
         const metadata = nativeRepostMetadata();
         const attribution = attributionBlock(metadata.publisher, metadata.author);
         const note = editorNote(payload.bodyNote, payload.bodyNoteTitle || '编者按');
@@ -911,6 +1042,7 @@
         warnings.push('该原文未授予正文修改权限，未改标题和正文；如有单独授权，可使用下方公开正文直导。');
       }
     }
+    ensureCurrent();
     return {
       message: options.automatic
         ? (repost.canModify && payload.insertBody ? '原生转载已自动增补完成' : '原生转载荐语已自动填写')
@@ -920,33 +1052,50 @@
   }
 
   async function applyNativeRepost(payload) {
+    const generation = await clearPendingNativeApply();
+    if (generation !== pendingNativeApplyGeneration) return { message: '该增补请求已被新操作替代' };
     const repost = nativeRepostState();
     if (!repost.ready) {
-      await rememberPendingNativeApply(payload);
+      const pendingGeneration = await rememberPendingNativeApply(payload);
       try {
         const searchResult = await searchNativeRepost(payload);
+        if (pendingGeneration !== pendingNativeApplyGeneration) return { message: '该增补请求已被新操作替代' };
         return {
           ...searchResult,
           pendingSelection: true,
           warnings: ['选中原文并点击公众号的“转载”后，墨流会自动完成增补。']
         };
       } catch (error) {
-        await clearPendingNativeApply();
+        if (pendingGeneration === pendingNativeApplyGeneration) await clearPendingNativeApply();
         throw error;
       }
     }
-    const result = await applyNativeRepostReady(payload);
-    await clearPendingNativeApply();
-    return result;
+    try {
+      return await applyNativeRepostReady(payload, { isCurrent: () => generation === pendingNativeApplyGeneration });
+    } catch (error) {
+      if (error.code === 'MOLI_REPOST_CANCELLED') return { message: '该增补请求已被新操作替代' };
+      if (error.code !== 'MOLI_REPOST_NOT_READY') throw error;
+      if (generation !== pendingNativeApplyGeneration) return { message: '该增补请求已被新操作替代' };
+      await rememberPendingNativeApply(payload);
+      return { pendingEditor: true, message: '原文已选中，编辑器就绪后会自动完成增补' };
+    }
   }
 
   async function maybeApplyPendingNativeRepost() {
-    if (pendingNativeApplyRunning || !nativeRepostState().ready) return;
-    const record = await pendingNativeApply();
-    if (!record || pendingNativeApplyRunning || !nativeRepostState().ready) return;
+    if (pendingNativeApplyRunning) return;
+    clearTimeout(pendingNativeApplyRetryTimer);
     pendingNativeApplyRunning = true;
+    const generation = pendingNativeApplyGeneration;
+    let record;
     try {
-      const result = await applyNativeRepostReady(record.payload, { automatic: true });
+      record = await pendingNativeApply();
+      if (!record || generation !== pendingNativeApplyGeneration) return;
+      armPendingNativeExpiry(record);
+      const result = await applyNativeRepostReady(record.payload, {
+        automatic: true,
+        isCurrent: () => generation === pendingNativeApplyGeneration && !pendingNativeApplyCleared
+      });
+      if (generation !== pendingNativeApplyGeneration) return;
       if (record.tailImageOmitted) {
         result.warnings.push('页面跳转时结尾图片因体积过大未能暂存，请重新选择后应用。');
       }
@@ -954,10 +1103,24 @@
       const warning = result.warnings.length ? `；${result.warnings.join(' ')}` : '';
       showHostNotice(`${result.message}${warning}`);
     } catch (error) {
-      await clearPendingNativeApply();
+      if (generation !== pendingNativeApplyGeneration || error.code === 'MOLI_REPOST_CANCELLED') return;
+      if (error.code === 'MOLI_REPOST_NOT_READY') {
+        const key = `${record?.startedAt}:${generation}:${error.message}`;
+        if (key !== pendingNativeApplyWaitKey) {
+          pendingNativeApplyWaitKey = key;
+          showHostNotice(`${error.message}，就绪后会自动继续增补`);
+        }
+        // Legacy iframe contents and DOM properties may change without a
+        // mutation in the parent document. Recheck readiness, never a failed
+        // body write, within the original fixed expiry window.
+        pendingNativeApplyRetryTimer = setTimeout(maybeApplyPendingNativeRepost, 1000);
+        return;
+      }
+      if (record) await clearPendingNativeApply();
       showHostNotice(error.message || '原生转载自动增补失败，请再次点击应用', true);
     } finally {
       pendingNativeApplyRunning = false;
+      if (generation !== pendingNativeApplyGeneration && activePendingNativeApply(pendingNativeApplyMemory)) schedulePendingActions();
     }
   }
 
@@ -969,13 +1132,20 @@
   function editorStatus() {
     const repost = nativeRepostState();
     const metadata = nativeRepostMetadata();
+    let nativeTargets = null;
+    if (repost.ready) {
+      try { nativeTargets = nativeRepostTargets(); }
+      catch { /* Readiness is reported separately from copyright permission. */ }
+    }
     return {
       titleEditor: Boolean(findFirst(SELECTORS.titleEditor) || findFirst(SELECTORS.hiddenTitle)),
       bodyEditor: Boolean(findBodyEditor()),
       nativeRepostMode: repost.mode,
       nativeRepostModal: repost.modalVisible,
       nativeRepostReady: repost.ready,
-      nativeRepostCanModify: repost.canModify,
+      nativeRepostCanModify: nativeTargets?.repost.canModify ?? repost.canModify,
+      nativeRepostEditorReady: Boolean(nativeTargets),
+      nativeRepostReadOnly: repost.readOnly,
       nativePublisher: metadata.publisher,
       nativeAuthor: metadata.author,
       saveButton: Boolean(nativeControlState(SELECTORS.save).button),
@@ -988,10 +1158,10 @@
   const NATIVE_FEEDBACK_SELECTOR = `${NATIVE_DIALOG_SELECTOR}, [role="alert"], [role="status"], .weui-desktop-toast, .weui-desktop-msg, .tips_global, .page_msg`;
   let nativeActionBusy = false;
 
-  function nativeActionVisible(element) {
+  function nativeActionVisible(element, requireArea = true) {
     if (!isVisible(element)) return false;
     const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (requireArea && (rect.width <= 0 || rect.height <= 0)) return false;
     for (let node = element; node; node = node.parentElement) {
       const style = node.ownerDocument.defaultView.getComputedStyle(node);
       if (Number(style.opacity) === 0 || style.display === 'none' || style.visibility === 'collapse') return false;
@@ -1122,11 +1292,16 @@
   async function handleAction(action, payload) {
     switch (action) {
       case 'STATUS': return editorStatus();
-      case 'APPLY_MARKDOWN': return applyMarkdown(payload);
-      case 'SEARCH_NATIVE_REPOST': return searchNativeRepost(payload);
-      case 'IMPORT_REPOST':
-        await clearPendingPublicFallback();
+      case 'APPLY_MARKDOWN':
         await clearPendingNativeApply();
+        await clearPendingPublicFallback();
+        return applyMarkdown(payload);
+      case 'SEARCH_NATIVE_REPOST':
+        await clearPendingNativeApply();
+        return searchNativeRepost(payload);
+      case 'IMPORT_REPOST':
+        await clearPendingNativeApply();
+        await clearPendingPublicFallback();
         return queueImportRepost(payload);
       case 'APPLY_NATIVE_REPOST': return applyNativeRepost(payload);
       case 'ENHANCE_NATIVE_REPOST': return applyNativeRepost(payload);
@@ -1166,21 +1341,16 @@
   }
 
   if (!isHomePage) {
-    let pendingActionTimer;
-    const schedulePendingActions = () => {
-      clearTimeout(pendingActionTimer);
-      pendingActionTimer = setTimeout(() => {
-        maybeApplyPendingNativeRepost();
-        maybeHandlePendingPublicFallback();
-      }, 350);
-    };
-    const repostObserver = new MutationObserver(schedulePendingActions);
+    const repostObserver = new MutationObserver(records => {
+      if (records.every(record => host.contains(record.target))) return;
+      schedulePendingActions();
+    });
     repostObserver.observe(document.body, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'style', 'hidden']
+      attributeFilter: ['class', 'style', 'hidden', 'disabled', 'readonly', 'contenteditable', 'aria-disabled', 'inert']
     });
     schedulePendingActions();
   }

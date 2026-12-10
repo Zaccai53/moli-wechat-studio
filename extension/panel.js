@@ -213,7 +213,10 @@ async function refreshEditorStatus() {
   badge.className = '';
   capability.className = 'capability';
   if (status.nativeRepostReady) {
-    if (status.nativeRepostCanModify) {
+    if (status.nativeRepostEditorReady === false) {
+      badge.textContent = '编辑器载入中';
+      capability.textContent = '原文已识别，等待荐语、标题或正文编辑器就绪后继续。';
+    } else if (status.nativeRepostCanModify) {
       badge.textContent = '转载可修改';
       capability.textContent = '已识别转载原文，可以填写荐语并增补正文。';
       capability.classList.add('ready');
