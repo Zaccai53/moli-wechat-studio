@@ -54,7 +54,8 @@ function createServer(){return http.createServer(async(req,res)=>{
  if(url.pathname==='/panel'){
   let html=fs.readFileSync(path.join(root,'extension/panel.html'),'utf8');
   html=html.replace('  <script src="model-api.js"></script>','');
-  html=html.replace('</head>','<base href="/extension/"><script src="/extension/settings-store.js"></script><script src="/extension/model-api.js"></script><script src="/extension/model-vault.js"></script><script src="/model-bootstrap.js"></script></head>');
+  html=html.replace('<head>','<head><base href="/extension/">');
+  html=html.replace('</head>','<script src="/extension/settings-store.js"></script><script src="/extension/model-api.js"></script><script src="/extension/model-vault.js"></script><script src="/model-bootstrap.js"></script></head>');
   html=html.replace('</body>','<script src="/tests/model-panel-fixture.js"></script></body>');res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
  }
  const file=path.resolve(root,'.'+url.pathname);if(!file.startsWith(root+path.sep))throw Error('bad path');
