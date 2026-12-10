@@ -1,9 +1,19 @@
 'use strict';
 
+if (typeof importScripts === 'function') importScripts('settings-store.js');
+const settingsStoreApi = globalThis.MoliSettingsStore || require('./settings-store.js');
+const settingsStore = settingsStoreApi.createSettingsStore(chrome.storage?.local);
+
 const ALLOWED_HOST = 'mp.weixin.qq.com';
 const FETCH_TIMEOUT_MS = 15000;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === 'MOLI_SAVE_SETTINGS') {
+    settingsStore.save(message.patch)
+      .then(result => sendResponse({ ok: true, ...result }))
+      .catch(error => sendResponse({ ok: false, error: error.message || '默认设置保存失败' }));
+    return true;
+  }
   if (message?.type !== 'MOLI_FETCH_ARTICLE') return false;
   fetchArticle(message.url)
     .then(result => sendResponse({ ok: true, ...result }))

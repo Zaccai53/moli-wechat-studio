@@ -9,6 +9,11 @@ let markdownFileRequest = 0;
 let tailImageRequest = 0;
 const editedSettings = new Set();
 let settingsLoadState = 'loading';
+const pendingSettings = new Map();
+let settingsEditRevision = 0;
+let settingsSaveInFlight = null;
+let settingsRevision = -1;
+let pendingRemoteSettings = null;
 const SETTINGS_READ_ERROR = '默认设置读取失败，未覆盖已存数据；当前输入仍保留，请先复制备份后重新打开面板';
 const DEFAULT_SETTINGS = {
   titleMode: 'prefix',
@@ -35,25 +40,58 @@ function collectSettings() {
   };
 }
 
+function receiveSettingsSnapshot(settings, revision) {
+  if (!Number.isSafeInteger(revision) || revision < 0 || revision <= settingsRevision || settingsLoadState === 'failed') return;
+  settingsRevision = revision;
+  if (settingsLoadState === 'loading') pendingRemoteSettings = { settings, revision };
+  else applySettings(settings, { preserve: editedSettings });
+}
+
 async function persistSettings() {
+  clearTimeout(persistTimer);
   if (!globalThis.chrome?.storage?.local) return;
   if (settingsLoadState !== 'ready') {
     if (settingsLoadState === 'failed') showStatus(SETTINGS_READ_ERROR, true);
     else showStatus('默认设置正在读取，当前输入暂未保存；请保持面板打开');
     return;
   }
-  const settings = collectSettings();
-  // chrome.storage.local has a finite quota; keep the active image in memory even when it is too large to persist.
-  if (settings.tailImage?.dataUrl?.length > 5_500_000) settings.tailImage = null;
-  try { await chrome.storage.local.set({ moliSettings: settings }); }
-  catch { showStatus('默认设置保存失败，当前输入仍保留；可继续编辑后重试', true); }
+  if (settingsSaveInFlight) return settingsSaveInFlight;
+  const changes = [...pendingSettings];
+  if (!changes.length) return;
+  const current = collectSettings();
+  const patch = Object.fromEntries(changes.map(([field]) => [field, current[field]]));
+  // Large images stay available in this panel without exceeding storage quota.
+  if (patch.tailImage?.dataUrl?.length > 5_500_000) patch.tailImage = null;
+  let saved = false;
+  settingsSaveInFlight = (async () => {
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'MOLI_SAVE_SETTINGS', patch });
+      if (!result?.ok) throw new Error(result?.error || '默认设置保存失败');
+      receiveSettingsSnapshot(result.settings, result.revision);
+      for (const [field, revision] of changes) if (pendingSettings.get(field) === revision) pendingSettings.delete(field);
+      saved = true;
+    } catch { showStatus('默认设置保存失败，当前输入仍保留；可继续编辑后重试', true); }
+  })().finally(() => {
+    settingsSaveInFlight = null;
+    if (saved && pendingSettings.size) schedulePersist();
+  });
+  return settingsSaveInFlight;
 }
 
 function schedulePersist(field) {
-  if (typeof field === 'string') editedSettings.add(field);
+  if (typeof field === 'string') {
+    editedSettings.add(field);
+    pendingSettings.set(field, ++settingsEditRevision);
+  }
   clearTimeout(persistTimer);
   persistTimer = setTimeout(persistSettings, 180);
 }
+
+globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && changes.moliSettings) {
+    receiveSettingsSnapshot(changes.moliSettings.newValue, changes.moliSettingsRevision?.newValue ?? 0);
+  }
+});
 
 function setImageStatus(image) {
   const node = $('#tailImageStatus');
@@ -87,10 +125,15 @@ function applySettings(settings, { preserve = [] } = {}) {
 async function loadSettings() {
   if (!globalThis.chrome?.storage?.local) return;
   try {
-    const stored = await chrome.storage.local.get('moliSettings');
-    applySettings(stored?.moliSettings, { preserve: editedSettings });
+    const stored = await chrome.storage.local.get(['moliSettings', 'moliSettingsRevision']);
+    const revision = Number.isSafeInteger(stored?.moliSettingsRevision) ? stored.moliSettingsRevision : 0;
+    const latest = pendingRemoteSettings && pendingRemoteSettings.revision > revision
+      ? pendingRemoteSettings : { settings: stored?.moliSettings, revision };
+    settingsRevision = latest.revision;
+    pendingRemoteSettings = null;
+    applySettings(latest.settings, { preserve: editedSettings });
     settingsLoadState = 'ready';
-    if (editedSettings.size) {
+    if (pendingSettings.size) {
       showStatus('已读取默认设置，新输入已保留');
       schedulePersist();
     }

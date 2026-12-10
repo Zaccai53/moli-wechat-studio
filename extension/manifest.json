@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "墨流 · 公众号排版助手",
-  "version": "0.4.13",
+  "version": "0.4.14",
   "description": "在微信公众号编辑器内完成 Markdown 排版、转载加工与草稿保存。",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://mp.weixin.qq.com/*",
     "https://mmbiz.qpic.cn/*"
@@ -17,15 +19,27 @@
         "https://mp.weixin.qq.com/cgi-bin/appmsg*",
         "https://mp.weixin.qq.com/cgi-bin/home*"
       ],
-      "js": ["lib/markdown.js", "lib/article-html.js", "content-script.js"],
-      "css": ["content-style.css"],
+      "js": [
+        "lib/markdown.js",
+        "lib/article-html.js",
+        "content-script.js"
+      ],
+      "css": [
+        "content-style.css"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["panel.html", "panel.css", "panel.js"],
-      "matches": ["https://mp.weixin.qq.com/*"]
+      "resources": [
+        "panel.html",
+        "panel.css",
+        "panel.js"
+      ],
+      "matches": [
+        "https://mp.weixin.qq.com/*"
+      ]
     }
   ],
   "action": {

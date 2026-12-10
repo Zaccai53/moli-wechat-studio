@@ -1,6 +1,8 @@
 /* Panel integration check. Run with: npm run test:e2e */
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const apiScript = ['../extension/settings-store.js', 'settings-api-fixture.js'].map(file => fs.readFileSync(path.join(__dirname, file), 'utf8')).join('\n');
 const { chromium } = require('playwright');
 const { panel: importNames } = require('./import-order-fixture.js');
 const { names: settingsNames } = require('./settings-load-fixture.js');
@@ -13,25 +15,7 @@ let browser;
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   });
   const page = await browser.newPage();
-  await page.addInitScript(() => {
-    window.chrome = {
-      storage: {
-        local: {
-          get: async () => ({ moliSettings: JSON.parse(localStorage.getItem('moli-test-settings') || 'null') }),
-          set: async value => localStorage.setItem('moli-test-settings', JSON.stringify(value.moliSettings))
-        }
-      }
-    };
-    addEventListener('message', event => {
-      if (event.data?.source !== 'moli-panel') return;
-      postMessage({
-        source: 'moli-host',
-        requestId: event.data.requestId,
-        ok: true,
-        result: { titleEditor: true, bodyEditor: true, nativeRepostMode: false }
-      }, '*');
-    });
-  });
+  await page.addInitScript({ content: apiScript + '\nMoliSettingsApiFixture.install({ persistent: true });' });
   await page.goto(`file://${path.join(__dirname, '../extension/panel.html')}`);
   await page.locator('nav button[data-tab="repost"]').click();
   await page.locator('input[name="titleMode"][value="custom"]').check();
@@ -74,25 +58,7 @@ let browser;
   for (const scenario of scenarios) {
     const current = await browser.newPage();
     try {
-      await current.addInitScript(() => {
-        window.moliImportErrors = [];
-        window.moliSavedSettings = [];
-        window.moliFailSettingWrites = false;
-        addEventListener('error', event => { moliImportErrors.push(event.message); event.preventDefault(); });
-        addEventListener('unhandledrejection', event => { moliImportErrors.push(String(event.reason)); event.preventDefault(); });
-        window.chrome = { storage: { local: {
-          get: () => new Promise((resolve, reject) => { window.moliReleaseSettings = resolve; window.moliRejectSettings = reject; }),
-          set: async items => {
-            if (moliFailSettingWrites) throw new Error('synthetic write failure');
-            moliSavedSettings.push(JSON.parse(JSON.stringify(items.moliSettings)));
-          }
-        } } };
-        addEventListener('message', event => {
-          if (event.data?.source !== 'moli-panel') return;
-          postMessage({ source: 'moli-host', requestId: event.data.requestId, ok: true,
-            result: { titleEditor: true, bodyEditor: true } }, '*');
-        });
-      });
+      await current.addInitScript({ content: apiScript + '\nMoliSettingsApiFixture.install({ deferInitialRead: true });' });
       await current.goto(`file://${path.join(__dirname, '../extension/panel.html')}`);
       await current.addScriptTag({ path: path.join(__dirname, 'import-order-fixture.js') });
       await current.addScriptTag({ path: path.join(__dirname, 'settings-load-fixture.js') });
