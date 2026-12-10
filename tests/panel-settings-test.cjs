@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { panel: importNames } = require('./import-order-fixture.js');
 
 let browser;
 
@@ -64,6 +65,29 @@ let browser;
   assert.equal(await page.locator('#status').isVisible(), true);
   await page.waitForTimeout(500);
   assert.equal(await page.locator('#status').isVisible(), false);
+  await page.close();
+  for (const name of importNames) {
+    const current = await browser.newPage();
+    try {
+      await current.addInitScript(() => {
+        window.moliImportErrors = [];
+        addEventListener('error', event => { moliImportErrors.push(event.message); event.preventDefault(); });
+        addEventListener('unhandledrejection', event => { moliImportErrors.push(String(event.reason)); event.preventDefault(); });
+        window.chrome = { storage: { local: {
+          get: () => new Promise(resolve => { window.moliReleaseSettings = resolve; }), set: async () => {}
+        } } };
+        addEventListener('message', event => {
+          if (event.data?.source !== 'moli-panel') return;
+          postMessage({ source: 'moli-host', requestId: event.data.requestId, ok: true,
+            result: { titleEditor: true, bodyEditor: true } }, '*');
+        });
+      });
+      await current.goto(`file://${path.join(__dirname, '../extension/panel.html')}`);
+      await current.addScriptTag({ path: path.join(__dirname, 'import-order-fixture.js') });
+      await current.evaluate(name => MoliImportOrderTests.runPanel(name), name);
+      console.log(`panel import order: ${name}: passed`);
+    } finally { await current.close(); }
+  }
   await browser.close();
   console.log('panel settings integration: passed');
 })().catch(error => {

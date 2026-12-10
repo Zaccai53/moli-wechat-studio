@@ -5,6 +5,7 @@ const { once } = require('node:events');
 const { chromium } = require('playwright');
 const { cases } = require('./local-storage-fixture.js');
 const { names: publishNames } = require('./publish-flow-fixture.js');
+const { web: importNames } = require('./import-order-fixture.js');
 
 (async () => {
   const root = path.join(__dirname, '..');
@@ -39,7 +40,7 @@ const { names: publishNames } = require('./publish-flow-fixture.js');
         addEventListener('error', event => { moliTestErrors.push(event.message); event.preventDefault(); });
         addEventListener('unhandledrejection', event => { moliTestErrors.push(String(event.reason)); event.preventDefault(); });
       }, { values, failures });
-      for (const file of ['extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js']) {
+      for (const file of ['extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
     }
@@ -61,6 +62,14 @@ const { names: publishNames } = require('./publish-flow-fixture.js');
         await load(page);
         await page.evaluate(name => MoliPublishFlowTests.run(name), name);
         console.log(`publish flow: ${name}: passed`);
+      } finally { await page.close(); }
+    }
+    for (const name of importNames) {
+      const page = await browser.newPage();
+      try {
+        await load(page);
+        await page.evaluate(name => MoliImportOrderTests.runWeb(name), name);
+        console.log(`import order: ${name}: passed`);
       } finally { await page.close(); }
     }
   } finally {

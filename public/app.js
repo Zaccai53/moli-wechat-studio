@@ -39,6 +39,8 @@ const restoredDocument = localStore.readDocument();
 const state = { ...restoredDocument.document, saveTimer: null };
 let preserveCurrentOnSave = false;
 let lastSaveError = '';
+let contentRevision = 0;
+let contentImportRequest = 0;
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -230,12 +232,14 @@ function persistCurrent() {
 }
 
 function markSaving() {
+  contentRevision += 1;
   setSaveStatus('正在保存…', false, true);
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(persistCurrent, 450);
 }
 
 function applyDocument(document) {
+  contentRevision += 1;
   const importedHtml = document.importedHtml
     ? sanitizeImportedHtml(document.importedHtml, document.importedMeta?.sourceUrl) : '';
   Object.assign(state, document, { importedHtml });
@@ -300,11 +304,14 @@ async function copyRichText() {
 }
 
 async function importWechatArticle() {
+  if ($('#importButton').disabled) return;
   const url = $('#repostUrl').value.trim();
   if (!$('#permissionCheck').checked) {
     $('#importStatus').textContent = '请先确认已获得原文转载及修改权限。'; return;
   }
   if (!url) { $('#importStatus').textContent = '请粘贴公众号文章链接。'; return; }
+  const request = ++contentImportRequest;
+  const revision = contentRevision;
   $('#importButton').disabled = true;
   $('#importButton').textContent = '读取中…';
   $('#importStatus').textContent = '正在解析文章正文和图片…';
@@ -313,6 +320,12 @@ async function importWechatArticle() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url })
     });
     const result = await response.json();
+    if (request !== contentImportRequest) {
+      $('#importStatus').textContent = '已跳过较早的原文读取结果。'; return;
+    }
+    if (revision !== contentRevision || $('#repostUrl').value.trim() !== url || !$('#permissionCheck').checked) {
+      $('#importStatus').textContent = '文章或导入选择已修改，本次读取未覆盖当前内容；请检查后重新读取。'; return;
+    }
     if (!response.ok) throw new Error(result.error);
     const importedHtml = sanitizeImportedHtml(result.content, result.sourceUrl);
     state.importedMeta = result;
@@ -322,7 +335,8 @@ async function importWechatArticle() {
     $('#importStatus').textContent = `已读取《${result.title}》，可在右侧预览并调整。`;
     render(); markSaving();
   } catch (error) {
-    $('#importStatus').textContent = error.message || '读取失败，请确认链接可公开访问。';
+    if (request === contentImportRequest) $('#importStatus').textContent = error.message || '读取失败，请确认链接可公开访问。';
+    else $('#importStatus').textContent = '已跳过较早的原文读取结果。';
   } finally {
     $('#importButton').disabled = false;
     $('#importButton').textContent = '读取原文';
@@ -449,9 +463,21 @@ $$('.mode-tab').forEach(tab => tab.addEventListener('click', () => { switchMode(
 $('#fileInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
-  state.markdown = await file.text();
-  markdownInput.value = state.markdown;
-  switchMode('write'); render(); markSaving(); toast(`已导入 ${file.name}`);
+  const request = ++contentImportRequest;
+  const revision = contentRevision;
+  event.target.value = '';
+  try {
+    const markdown = await file.text();
+    if (request !== contentImportRequest) return;
+    if (revision !== contentRevision) {
+      toast('文章已修改，本次文件未覆盖当前内容；请重新选择文件', 'error'); return;
+    }
+    state.markdown = markdown;
+    markdownInput.value = state.markdown;
+    switchMode('write'); render(); markSaving(); toast(`已导入 ${file.name}`);
+  } catch {
+    if (request === contentImportRequest) toast('读取文件失败，当前文章已保留；请重新选择文件', 'error');
+  }
 });
 $('#sampleButton').addEventListener('click', () => { state.markdown = SAMPLE; markdownInput.value = SAMPLE; render(); markSaving(); });
 $('#clearButton').addEventListener('click', () => { state.markdown = ''; markdownInput.value = ''; render(); markSaving(); });

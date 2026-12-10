@@ -4,6 +4,9 @@ let requestCounter = 0;
 const pending = new Map();
 const $ = selector => document.querySelector(selector);
 let tailImage = null;
+let markdownRevision = 0;
+let markdownFileRequest = 0;
+let tailImageRequest = 0;
 const DEFAULT_SETTINGS = {
   titleMode: 'prefix',
   customTitle: '',
@@ -55,7 +58,7 @@ function setImageStatus(image) {
   node.classList.add('ready');
 }
 
-function applySettings(settings) {
+function applySettings(settings, { restoreImage = true } = {}) {
   const value = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   const titleRadio = document.querySelector(`input[name="titleMode"][value="${value.titleMode}"]`);
   if (titleRadio) titleRadio.checked = true;
@@ -66,14 +69,17 @@ function applySettings(settings) {
   $('#note').value = value.note || '';
   $('#insertBody').checked = value.insertBody !== false;
   $('#bodyNote').value = value.bodyNote || '';
-  tailImage = value.tailImage?.dataUrl ? value.tailImage : null;
-  setImageStatus(tailImage);
+  if (restoreImage) {
+    tailImage = value.tailImage?.dataUrl ? value.tailImage : null;
+    setImageStatus(tailImage);
+  }
 }
 
 async function loadSettings() {
   if (!globalThis.chrome?.storage?.local) return;
+  const imageRequest = tailImageRequest;
   const stored = await chrome.storage.local.get('moliSettings');
-  applySettings(stored?.moliSettings);
+  applySettings(stored?.moliSettings, { restoreImage: imageRequest === tailImageRequest });
 }
 
 function request(action, payload = {}) {
@@ -160,33 +166,54 @@ document.querySelectorAll('nav button').forEach(button => button.addEventListene
   activateTab(button.dataset.tab);
 }));
 
+$('#markdown').addEventListener('input', () => { markdownRevision += 1; });
 $('#fileInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
-  $('#markdown').value = await file.text();
-  showStatus(`已读取 ${file.name}`);
+  const request = ++markdownFileRequest;
+  const revision = markdownRevision;
+  event.target.value = '';
+  try {
+    const markdown = await file.text();
+    if (request !== markdownFileRequest) return;
+    if (revision !== markdownRevision) {
+      showStatus('正文已修改，本次文件未覆盖当前输入；请重新选择文件', true); return;
+    }
+    $('#markdown').value = markdown;
+    markdownRevision += 1;
+    showStatus(`已读取 ${file.name}`);
+  } catch {
+    if (request === markdownFileRequest) showStatus('读取文件失败，当前正文已保留；请重新选择文件', true);
+  }
 });
 
 $('#tailImageInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
+  const request = ++tailImageRequest;
+  event.target.value = '';
   if (file.size > 10 * 1024 * 1024) {
-    tailImage = null;
-    showStatus('结尾图片不能超过 10MB', true);
+    showStatus('结尾图片不能超过 10MB，原有图片已保留', true);
     return;
   }
-  const dataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('读取图片失败'));
-    reader.readAsDataURL(file);
-  });
-  tailImage = { dataUrl, name: file.name, type: file.type };
-  setImageStatus(tailImage);
-  schedulePersist();
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = () => reject(new Error('读取图片失败'));
+      reader.readAsDataURL(file);
+    });
+    if (request !== tailImageRequest) return;
+    tailImage = { dataUrl, name: file.name, type: file.type };
+    setImageStatus(tailImage);
+    schedulePersist();
+  } catch {
+    if (request === tailImageRequest) showStatus('读取图片失败，原有图片已保留；请重新选择图片', true);
+  }
 });
 
 $('#clearTailImage').addEventListener('click', () => {
+  tailImageRequest += 1;
   tailImage = null;
   $('#tailImageInput').value = '';
   setImageStatus(null);
