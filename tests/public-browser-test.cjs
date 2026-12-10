@@ -4,6 +4,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { chromium } = require('playwright');
 const { cases } = require('./local-storage-fixture.js');
+const { names: publishNames } = require('./publish-flow-fixture.js');
 
 (async () => {
   const root = path.join(__dirname, '..');
@@ -38,7 +39,7 @@ const { cases } = require('./local-storage-fixture.js');
         addEventListener('error', event => { moliTestErrors.push(event.message); event.preventDefault(); });
         addEventListener('unhandledrejection', event => { moliTestErrors.push(String(event.reason)); event.preventDefault(); });
       }, { values, failures });
-      for (const file of ['extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js']) {
+      for (const file of ['extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
     }
@@ -52,6 +53,14 @@ const { cases } = require('./local-storage-fixture.js');
           await page.evaluate(expected => MoliStorageBrowserTests.verifyReload(expected), result.expectedView);
         }
         console.log(`local storage: ${config.name}: passed`);
+      } finally { await page.close(); }
+    }
+    for (const name of publishNames) {
+      const page = await browser.newPage();
+      try {
+        await load(page);
+        await page.evaluate(name => MoliPublishFlowTests.run(name), name);
+        console.log(`publish flow: ${name}: passed`);
       } finally { await page.close(); }
     }
   } finally {
