@@ -192,25 +192,46 @@ function switchMode(mode) {
 }
 
 async function copyRichText() {
-  const wrapper = document.createElement('div');
-  wrapper.innerHTML = articleContent.innerHTML;
-  const computed = getComputedStyle(articleContent);
-  wrapper.style.cssText = `font-size:${computed.fontSize};line-height:${computed.lineHeight};color:${computed.color};font-family:${computed.fontFamily};`;
+  const button = $('#copyButton');
+  if (button.disabled) return;
+  const label = button.textContent;
+  const restoreFocus = document.activeElement === button;
+  button.disabled = true;
+  button.textContent = '正在复制…';
+  button.setAttribute('aria-busy', 'true');
   try {
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = articleContent.innerHTML;
+    const computed = getComputedStyle(articleContent);
+    wrapper.style.cssText = `font-size:${computed.fontSize};line-height:${computed.lineHeight};color:${computed.color};font-family:${computed.fontFamily};`;
     if (navigator.clipboard && window.ClipboardItem) {
       const htmlBlob = new Blob([wrapper.outerHTML], { type: 'text/html' });
       const textBlob = new Blob([articleContent.innerText], { type: 'text/plain' });
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })]);
     } else {
+      const selection = window.getSelection();
+      if (!selection) throw new Error('Selection unavailable');
+      const previous = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange());
       const range = document.createRange();
       range.selectNodeContents(articleContent);
-      const selection = window.getSelection();
-      selection.removeAllRanges(); selection.addRange(range);
-      document.execCommand('copy'); selection.removeAllRanges();
+      try {
+        selection.removeAllRanges(); selection.addRange(range);
+        if (!document.execCommand('copy')) throw new Error('Copy not accepted');
+      } finally {
+        selection.removeAllRanges();
+        previous.forEach(saved => {
+          if (saved.commonAncestorContainer.isConnected) selection.addRange(saved);
+        });
+      }
     }
     toast('已复制富文本，可直接粘贴到公众号编辑器');
   } catch {
     toast('复制被浏览器拦截，请在预览区手动选择内容', 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+    button.removeAttribute('aria-busy');
+    if (restoreFocus && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
 }
 

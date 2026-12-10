@@ -40,7 +40,7 @@ const { web: importNames } = require('./import-order-fixture.js');
         addEventListener('error', event => { moliTestErrors.push(event.message); event.preventDefault(); });
         addEventListener('unhandledrejection', event => { moliTestErrors.push(String(event.reason)); event.preventDefault(); });
       }, { values, failures });
-      for (const file of ['extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js']) {
+      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
     }
@@ -72,6 +72,34 @@ const { web: importNames } = require('./import-order-fixture.js');
         console.log(`import order: ${name}: passed`);
       } finally { await page.close(); }
     }
+    for (const mode of ['legacy-false', 'legacy-throw', 'legacy-true', 'modern-reject', 'modern-true']) {
+      const page = await browser.newPage();
+      try {
+        await load(page);
+        await page.evaluate(mode => { MoliClipboardFixture.install(mode); MoliClipboardFixture.selectOriginal(); }, mode);
+        await page.click('#copyButton');
+        await page.waitForFunction(() => document.querySelector('#toastRegion .toast'));
+        const result = await page.evaluate(() => MoliClipboardFixture.read());
+        const failed = ['legacy-false', 'legacy-throw', 'modern-reject'].includes(mode);
+        if (result.disabled || result.messages.length !== 1 || result.messages[0].error !== failed) throw new Error('Incorrect clipboard result: ' + mode);
+        if (mode.startsWith('legacy') && result.selection !== result.expectedSelection) throw new Error('Copy changed prior selection: ' + mode);
+        if (failed && result.copied !== 'sentinel') throw new Error('Failed copy changed synthetic clipboard');
+        console.log(`clipboard: ${mode}: passed`);
+      } finally { await page.close(); }
+    }
+    const copyPage = await browser.newPage();
+    try {
+      await load(copyPage);
+      await copyPage.evaluate(() => MoliClipboardFixture.install('modern-pending'));
+      await copyPage.focus('#copyButton'); await copyPage.press('#copyButton', 'Enter');
+      const busy = await copyPage.evaluate(() => MoliClipboardFixture.read());
+      if (!busy.disabled || busy.busy !== 'true' || busy.messages.length) throw new Error('Copy was not pending');
+      await copyPage.evaluate(() => { copyRichText(); MoliClipboardFixture.settle(); });
+      await copyPage.waitForFunction(() => !document.getElementById('copyButton').disabled);
+      const result = await copyPage.evaluate(() => MoliClipboardFixture.read());
+      if (result.calls !== 1 || result.focus !== 'copyButton' || result.messages.length !== 1) throw new Error('Duplicate copy or lost keyboard focus');
+      console.log('clipboard: pending write and keyboard focus: passed');
+    } finally { await copyPage.close(); }
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();

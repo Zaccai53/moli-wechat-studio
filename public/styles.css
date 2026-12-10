@@ -45,6 +45,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .button, .icon-button, .tool-button, .text-button, .rail-button, .mode-tab, .device-switch button, .theme-card, .segmented button { border: 0; cursor: pointer; }
 .button { height: 38px; padding: 0 17px; border-radius: 10px; font-size: 12px; font-weight: 650; letter-spacing: .02em; transition: transform .2s, box-shadow .2s, background .2s; }
 .button:hover { transform: translateY(-1px); }
+#copyButton:disabled { cursor: wait; opacity: .65; transform: none; }
 .button-primary { color: white; background: var(--ink); box-shadow: 0 8px 18px rgba(24, 36, 58, .15); }
 .button-primary:hover { background: #253650; box-shadow: 0 10px 22px rgba(24, 36, 58, .22); }
 .button-primary span { color: #76d3db; margin-left: 4px; }
