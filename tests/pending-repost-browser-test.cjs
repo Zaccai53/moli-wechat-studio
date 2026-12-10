@@ -1,4 +1,4 @@
-/* Each continuation scenario needs a fresh content-script controller. */
+/* Each native repost scenario needs a fresh content-script controller. */
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   try {
     const fixture = pathToFileURL(path.join(__dirname, 'extension-fixture.html'));
     fixture.search = '?share=1';
-    let names;
+    let scenarios;
     let index = 0;
     do {
       const page = await browser.newPage();
@@ -33,14 +33,19 @@ const { chromium } = require('playwright');
         }
         await page.waitForFunction(() => document.querySelector('#moli-extension-host iframe')?.contentDocument?.readyState === 'complete');
         await page.addScriptTag({ path: path.join(__dirname, 'pending-repost-fixture.js') });
-        names ||= await page.evaluate(() => MoliPendingRepostTests.names);
-        const result = await page.evaluate(name => MoliPendingRepostTests.run(name), names[index]);
-        console.log(`pending continuation: ${result.name}: passed`);
+        await page.addScriptTag({ path: path.join(__dirname, 'append-body-fixture.js') });
+        scenarios ||= await page.evaluate(() => [
+          ...MoliPendingRepostTests.names.map(name => ({ kind: 'pending', name })),
+          ...MoliAppendBodyTests.names.map(name => ({ kind: 'append', name }))
+        ]);
+        const result = await page.evaluate(({ kind, name }) => kind === 'pending'
+          ? MoliPendingRepostTests.run(name) : MoliAppendBodyTests.run(name), scenarios[index]);
+        console.log(`native repost: ${result.name}: passed`);
         index += 1;
       } finally {
         await page.close();
       }
-    } while (index < names.length);
+    } while (index < scenarios.length);
   } finally {
     await browser.close();
   }

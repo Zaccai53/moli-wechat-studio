@@ -356,6 +356,28 @@
     return normalizedText(element?.textContent) === expected;
   }
 
+  async function appendEditableVerified(element, html, text, options = {}) {
+    const originalText = normalizedText(element.textContent);
+    const originalImages = element.querySelectorAll('img').length;
+    const originalPresent = () => (!originalText || normalizedText(element.textContent).includes(originalText))
+      && element.querySelectorAll('img').length >= originalImages;
+    const inserted = () => editorContainsText(element, text) && originalPresent();
+    options.ensureCurrent?.();
+    pasteIntoEditable(element, html, text, { replace: false, position: options.position });
+    // A cancelled paste can be an asynchronous native upload/transaction. Wait
+    // for actual content, but never replay an uncertain append automatically.
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline) {
+      options.ensureCurrent?.();
+      if (inserted()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    options.ensureCurrent?.();
+    if (!inserted()) throw new Error(originalPresent()
+      ? '正文增补未能确认，请检查当前稿件后手动重新应用'
+      : '正文增补后未能确认原文完整，请检查当前稿件后手动处理');
+  }
+
   async function waitForEditableText(element, text, timeout = 500) {
     const startedAt = Date.now();
     while (Date.now() - startedAt < timeout) {
@@ -1024,11 +1046,13 @@
           || (attribution && editorContainsText(bodyEditor, attributionText));
         const hasNote = note && editorContainsText(bodyEditor, payload.bodyNote || noteText);
         if (note && !hasNote && payload.position === 'top') {
-          pasteIntoEditable(bodyEditor, note, noteText, { replace: false, position: 'top' });
+          await appendEditableVerified(bodyEditor, note, noteText, { position: 'top', ensureCurrent });
         }
-        if (attribution && !hasAttribution) pasteIntoEditable(bodyEditor, attribution, attributionText, { replace: false, position: 'top' });
+        if (attribution && !hasAttribution) {
+          await appendEditableVerified(bodyEditor, attribution, attributionText, { position: 'top', ensureCurrent });
+        }
         if (note && !hasNote && payload.position === 'bottom') {
-          pasteIntoEditable(bodyEditor, note, noteText, { replace: false, position: 'bottom' });
+          await appendEditableVerified(bodyEditor, note, noteText, { position: 'bottom', ensureCurrent });
         }
         if (removedDuplicateAttribution) warnings.push('已移除与微信原生介绍重复的墨流来源署名。');
         else if (hasPlatformAttribution) warnings.push('微信已提供原生来源介绍，已跳过重复添加。');
