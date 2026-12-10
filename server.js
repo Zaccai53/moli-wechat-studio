@@ -17,6 +17,7 @@ const mime = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon'
@@ -297,10 +298,16 @@ async function handleApi(req, res, pathname) {
 
 function serveFile(res, pathname) {
   const requestPath = pathname === '/' ? '/index.html' : pathname;
-  const sharedArticleScript = pathname === '/shared/article-html.js';
-  const filePath = sharedArticleScript ? path.join(__dirname, 'extension/lib/article-html.js')
+  const sharedScripts = {
+    '/shared/article-html.js': 'extension/lib/article-html.js',
+    '/shared/markdown-it.js': 'extension/lib/vendor/markdown-it.umd.min.js',
+    '/shared/markdown-it.umd.min.js.map': 'extension/lib/vendor/markdown-it.umd.min.js.map',
+    '/shared/inline-markdown.js': 'extension/lib/inline-markdown.js'
+  };
+  const sharedScript = Object.hasOwn(sharedScripts, pathname) ? sharedScripts[pathname] : null;
+  const filePath = sharedScript ? path.join(__dirname, sharedScript)
     : path.normalize(path.join(PUBLIC_DIR, requestPath));
-  if (!sharedArticleScript && !filePath.startsWith(`${PUBLIC_DIR}${path.sep}`)) return sendJson(res, 403, { error: '禁止访问' });
+  if (!sharedScript && !filePath.startsWith(`${PUBLIC_DIR}${path.sep}`)) return sendJson(res, 403, { error: '禁止访问' });
   fs.readFile(filePath, (error, data) => {
     if (error) {
       if (error.code === 'ENOENT') return sendJson(res, 404, { error: '页面不存在' });

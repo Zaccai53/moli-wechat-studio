@@ -92,4 +92,14 @@ test('local HTTP import returns a complete cleaned article and serves the shared
   const shared = await request('/shared/article-html.js');
   assert.equal(shared.status, 200);
   assert.match(shared.body, /initMoliArticleHtml/);
+  const inline = await request('/shared/inline-markdown.js');
+  assert.equal(inline.status, 200);
+  assert.match(inline.body, /initMoliInline/);
+  const parser = await request('/shared/markdown-it.js');
+  assert.equal(parser.status, 200);
+  assert.match(parser.body, /markdownit/);
+  const sourceMap = await request('/shared/markdown-it.umd.min.js.map');
+  assert.equal(sourceMap.status, 200);
+  assert.equal(JSON.parse(sourceMap.body).version, 3);
+  assert.equal((await request('/shared/provenance.json')).status, 404);
 });

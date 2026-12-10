@@ -57,13 +57,7 @@ function escapeHtml(value = '') {
 }
 
 function inlineMarkdown(text) {
-  return text
-    .replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1">')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/__([^_]+)__/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+  return MoliInlineMarkdown.renderEscaped(text, { allowDataImages: false });
 }
 
 function parseMarkdown(source) {
@@ -76,7 +70,7 @@ function parseMarkdown(source) {
   let quote = [];
 
   const flushParagraph = () => {
-    if (paragraph.length) html.push(`<p>${inlineMarkdown(paragraph.join('<br>'))}</p>`);
+    if (paragraph.length) html.push(`<p>${inlineMarkdown(paragraph.join('\n'))}</p>`);
     paragraph = [];
   };
   const flushList = () => {
@@ -84,7 +78,7 @@ function parseMarkdown(source) {
     listType = '';
   };
   const flushQuote = () => {
-    if (quote.length) html.push(`<blockquote><p>${inlineMarkdown(quote.join('<br>'))}</p></blockquote>`);
+    if (quote.length) html.push(`<blockquote><p>${inlineMarkdown(quote.join('\n'))}</p></blockquote>`);
     quote = [];
   };
 

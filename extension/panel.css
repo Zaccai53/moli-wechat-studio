@@ -43,7 +43,7 @@ button, .file-button { border: 1px solid #cbd9de; border-radius: 8px; background
 footer { position: fixed; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 11px 17px; background: rgba(255,255,255,.96); border-top: 1px solid #dce6e9; }
 footer button { height: 38px; }
 footer #publishButton { color: #fff; background: #2f9aa5; border-color: #2f9aa5; }
-#status { position: fixed; right: 15px; bottom: 70px; left: 15px; display: none; padding: 10px 12px; color: #fff; background: #233448; border-radius: 8px; box-shadow: 0 10px 30px rgba(20,40,60,.2); font-size: 11px; }
+#status { position: fixed; right: 15px; bottom: 70px; left: 15px; display: none; padding: 10px 12px; color: #fff; background: #233448; border-radius: 8px; box-shadow: 0 10px 30px rgba(20,40,60,.2); font-size: 11px; pointer-events: none; }
 #status.show { display: block; }
 #status.error { background: #a94740; }
 .model-tools { margin: -2px 0 18px; padding: 12px; border-left: 3px solid #349da7; background: #f7fafb; border-radius: 0 8px 8px 0; }

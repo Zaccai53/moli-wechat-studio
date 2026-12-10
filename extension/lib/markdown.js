@@ -23,25 +23,11 @@
     })[char]);
   }
 
-  function safeUrl(url = '') {
-    const decoded = url.replace(/&amp;/g, '&').trim();
-    return /^(https?:\/\/|data:image\/)/i.test(decoded) ? escapeHtml(decoded) : '';
-  }
+  const inlineParser = typeof module !== 'undefined' && module.exports
+    ? require('./inline-markdown.js') : global.MoliInlineMarkdown;
 
   function inline(text, theme) {
-    return text
-      .replace(/!\[([^\]]*)\]\(([^\s)]+)\)/g, (_all, alt, url) => {
-        const src = safeUrl(url);
-        return src ? `<img src="${src}" alt="${alt}" style="display:block;max-width:100%;height:auto;margin:24px auto;" />` : alt;
-      })
-      .replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (_all, label, url) => {
-        const href = safeUrl(url);
-        return href ? `<a href="${href}" style="color:${theme.accent};text-decoration:none;border-bottom:1px solid ${theme.accent};">${label}</a>` : label;
-      })
-      .replace(/`([^`]+)`/g, `<code style="padding:2px 5px;border-radius:4px;color:#27434b;background:#edf3f4;font-family:SFMono-Regular,Consolas,monospace;font-size:0.86em;">$1</code>`)
-      .replace(/\*\*([^*]+)\*\*/g, `<strong style="color:${theme.heading};font-weight:700;background:linear-gradient(transparent 68%,${theme.mark} 0);">$1</strong>`)
-      .replace(/__([^_]+)__/g, `<strong style="color:${theme.heading};font-weight:700;background:linear-gradient(transparent 68%,${theme.mark} 0);">$1</strong>`)
-      .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em style="color:#657480;">$2</em>');
+    return inlineParser.renderEscaped(text, { theme });
   }
 
   function render(markdown, options = {}) {
@@ -60,7 +46,7 @@
 
     const flushParagraph = () => {
       if (!paragraph.length) return;
-      output.push(`<p style="margin:${rhythm.paragraph}px 0;text-align:justify;color:${theme.ink};font-family:${theme.bodyFont};font-size:${fontSize}px;line-height:${rhythm.line};letter-spacing:0.025em;">${inline(paragraph.join('<br>'), theme)}</p>`);
+      output.push(`<p style="margin:${rhythm.paragraph}px 0;text-align:justify;color:${theme.ink};font-family:${theme.bodyFont};font-size:${fontSize}px;line-height:${rhythm.line};letter-spacing:0.025em;">${inline(paragraph.join('\n'), theme)}</p>`);
       paragraph = [];
     };
     const flushList = () => {
@@ -70,7 +56,7 @@
     };
     const flushQuote = () => {
       if (!quote.length) return;
-      output.push(`<blockquote style="margin:24px 0;padding:17px 18px;color:#50616e;background:${theme.accentSoft};border:0;border-left:3px solid ${theme.accent};font-family:${theme.bodyFont};font-size:${fontSize - 1}px;line-height:1.85;"><p style="margin:0;">${inline(quote.join('<br>'), theme)}</p></blockquote>`);
+      output.push(`<blockquote style="margin:24px 0;padding:17px 18px;color:#50616e;background:${theme.accentSoft};border:0;border-left:3px solid ${theme.accent};font-family:${theme.bodyFont};font-size:${fontSize - 1}px;line-height:1.85;"><p style="margin:0;">${inline(quote.join('\n'), theme)}</p></blockquote>`);
       quote = [];
     };
 

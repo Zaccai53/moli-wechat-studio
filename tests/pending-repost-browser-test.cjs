@@ -28,7 +28,7 @@ const { chromium } = require('playwright');
             } }
           };
         });
-        for (const file of ['lib/markdown.js', 'lib/article-html.js', 'content-script.js']) {
+        for (const file of ['lib/vendor/markdown-it.umd.min.js', 'lib/inline-markdown.js', 'lib/markdown.js', 'lib/article-html.js', 'content-script.js']) {
           await page.addScriptTag({ path: path.join(__dirname, '../extension', file) });
         }
         await page.waitForFunction(() => document.querySelector('#moli-extension-host iframe')?.contentDocument?.readyState === 'complete');

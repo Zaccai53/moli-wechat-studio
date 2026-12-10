@@ -47,7 +47,7 @@ function createServer(){return http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/host'){
   let html=fs.readFileSync(path.join(root,'tests/extension-fixture.html'),'utf8');
-  const init=`<script>const fixtureValues={};window.chrome={runtime:{getURL:()=>'/panel?host=1',sendMessage:async()=>({ok:false,error:'No article upstream in host fixture'})},storage:{local:{get:async key=>({[key]:fixtureValues[key]}),set:async items=>Object.assign(fixtureValues,items),remove:async key=>delete fixtureValues[key]}}};</script><script src="/extension/lib/markdown.js"></script><script src="/extension/lib/article-html.js"></script><script src="/extension/content-script.js"></script>`;
+  const init=`<script>const fixtureValues={};window.chrome={runtime:{getURL:()=>'/panel?host=1',sendMessage:async()=>({ok:false,error:'No article upstream in host fixture'})},storage:{local:{get:async key=>({[key]:fixtureValues[key]}),set:async items=>Object.assign(fixtureValues,items),remove:async key=>delete fixtureValues[key]}}};</script><script src="/extension/lib/vendor/markdown-it.umd.min.js"></script><script src="/extension/lib/inline-markdown.js"></script><script src="/extension/lib/markdown.js"></script><script src="/extension/lib/article-html.js"></script><script src="/extension/content-script.js"></script>`;
   html=html.replace('</body>',init+'</body>');res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
  }
  if(url.pathname==='/model-bootstrap.js'){res.setHeader('Content-Type','text/javascript');return res.end(bootstrap);}
