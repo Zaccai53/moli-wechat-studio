@@ -78,12 +78,14 @@ async function loadSettings() {
 
 function request(action, payload = {}) {
   const requestId = `moli-${Date.now()}-${requestCounter += 1}`;
+  // Public import includes the 15s upstream deadline and bounded image checks.
+  const timeoutMs = action === 'IMPORT_REPOST' ? 30000 : 20000;
   window.parent.postMessage({ source: 'moli-panel', requestId, action, payload }, '*');
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(requestId);
       reject(new Error('公众号页面响应超时，请刷新后重试'));
-    }, 20000);
+    }, timeoutMs);
     pending.set(requestId, { resolve, reject, timer });
   });
 }

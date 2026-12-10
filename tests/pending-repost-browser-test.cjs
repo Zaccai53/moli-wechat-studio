@@ -34,12 +34,15 @@ const { chromium } = require('playwright');
         await page.waitForFunction(() => document.querySelector('#moli-extension-host iframe')?.contentDocument?.readyState === 'complete');
         await page.addScriptTag({ path: path.join(__dirname, 'pending-repost-fixture.js') });
         await page.addScriptTag({ path: path.join(__dirname, 'append-body-fixture.js') });
+        await page.addScriptTag({ path: path.join(__dirname, 'tail-image-data.js') });
+        await page.addScriptTag({ path: path.join(__dirname, 'tail-image-fixture.js') });
         scenarios ||= await page.evaluate(() => [
           ...MoliPendingRepostTests.names.map(name => ({ kind: 'pending', name })),
-          ...MoliAppendBodyTests.names.map(name => ({ kind: 'append', name }))
+          ...MoliAppendBodyTests.names.map(name => ({ kind: 'append', name })),
+          ...MoliTailImageTests.names.map(name => ({ kind: 'image', name }))
         ]);
         const result = await page.evaluate(({ kind, name }) => kind === 'pending'
-          ? MoliPendingRepostTests.run(name) : MoliAppendBodyTests.run(name), scenarios[index]);
+          ? MoliPendingRepostTests.run(name) : kind === 'append' ? MoliAppendBodyTests.run(name) : MoliTailImageTests.run(name), scenarios[index]);
         console.log(`native repost: ${result.name}: passed`);
         index += 1;
       } finally {

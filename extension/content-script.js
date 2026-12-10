@@ -501,9 +501,8 @@
     return (hash >>> 0).toString(36);
   }
 
-  function matchingImage(element, image) {
+  function matchingImage(element, image, fingerprint = imageFingerprint(image)) {
     if (!element || !image?.dataUrl) return null;
-    const fingerprint = imageFingerprint(image);
     return [...element.querySelectorAll('img')].find(node => {
       const source = node.getAttribute('src') || node.getAttribute('data-src') || '';
       return source === image.dataUrl || node.dataset.moliImage === fingerprint;
@@ -517,14 +516,19 @@
 
   function tailImageBlock(imageNode) {
     if (!imageNode) return null;
-    return imageNode.closest('p, figure') || imageNode;
+    const block = imageNode.closest('p, figure');
+    // Text and other media belong to the article, so move only the image out of
+    // a mixed paragraph. A dedicated image wrapper can move as one unit.
+    return block && !normalizedText(block.textContent) && block.querySelectorAll('img').length === 1
+      && !block.querySelector('video, audio, iframe, svg, object, [data-appid]') ? block : imageNode;
   }
 
-  function moveTailImageToEnd(element, image) {
-    const imageNode = matchingImage(element, image);
+  function moveTailImageToEnd(element, image, fingerprint) {
+    const imageNode = matchingImage(element, image, fingerprint);
     const block = tailImageBlock(imageNode);
     if (!block) return false;
-    if (block !== element.lastElementChild) element.append(block);
+    if (block === element.lastElementChild) return false;
+    element.append(block);
     element.dispatchEvent(new InputEvent('input', {
       bubbles: true, composed: true, inputType: 'insertFromPaste', data: null
     }));
@@ -638,7 +642,9 @@
   }
 
   function dataUrlToFile(image) {
-    if (!image?.dataUrl || !/^data:image\//i.test(image.dataUrl)) throw new Error('尾图数据无效，请重新选择图片');
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/]+={0,2}$/i.test(image?.dataUrl || '')) {
+      throw new Error('尾图格式不受支持，请选择 PNG、JPEG、GIF 或 WebP 图片');
+    }
     const [header, encoded] = image.dataUrl.split(',', 2);
     const mimeType = header.match(/^data:([^;]+)/i)?.[1] || image.type || 'image/png';
     const binary = atob(encoded || '');
@@ -647,20 +653,98 @@
     return new File([bytes], image.name || 'moli-tail-image.png', { type: mimeType });
   }
 
-  function pasteImageIntoEditable(element, image) {
-    if (!image?.dataUrl) return { inserted: false, uploadedByWechat: false };
+  async function validatedTailImageFile(image) {
+    if (!image?.dataUrl) return null;
+    let file;
+    try { file = dataUrlToFile(image); }
+    catch { throw new Error('尾图数据或格式无效，请重新选择 PNG、JPEG、GIF 或 WebP 图片'); }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const header = (...values) => values.every((value, index) => bytes[index] === value);
+    const format = file.type.toLowerCase();
+    const signature = format === 'image/png' ? header(137, 80, 78, 71, 13, 10, 26, 10)
+      : /image\/jpe?g/.test(format) ? header(255, 216, 255)
+        : format === 'image/gif' ? ['GIF87a', 'GIF89a'].includes(String.fromCharCode(...bytes.slice(0, 6)))
+          : format === 'image/webp' && header(82, 73, 70, 70) && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
+    if (!signature) throw new Error('尾图内容与图片格式不符，请重新选择图片');
+    await new Promise((resolve, reject) => {
+      const preview = new Image();
+      const finish = error => { clearTimeout(timer); preview.onload = null; preview.onerror = null; error ? reject(error) : resolve(); };
+      const timer = setTimeout(() => finish(new Error('尾图读取超时，请重新选择图片')), 3000);
+      preview.onload = () => finish(preview.naturalWidth > 0 ? null : new Error('尾图无法读取，请重新选择图片'));
+      preview.onerror = () => finish(new Error('尾图无法读取，请重新选择图片'));
+      preview.src = image.dataUrl;
+    });
+    return file;
+  }
+
+  async function pasteImageIntoEditable(element, image, options = {}) {
+    if (!image?.dataUrl) return { inserted: false };
     if (!element) throw new Error('未找到可插入尾图的正文编辑器');
-    if (editorContainsImage(element, image)) {
-      const movedToEnd = moveTailImageToEnd(element, image);
-      return { inserted: false, uploadedByWechat: false, duplicate: true, movedToEnd };
-    }
+    const file = options.file || await validatedTailImageFile(image);
+    const ensureCurrent = () => {
+      options.ensureCurrent?.();
+      if (!element.isConnected) throw new Error('尾图处理时编辑器发生变化，请检查当前稿件');
+    };
+    ensureCurrent();
+    const originalText = normalizedText(element.textContent);
     const imagesBeforePaste = new Set(element.querySelectorAll('img'));
+    const originalSources = new Set([...imagesBeforePaste].map(node => node.getAttribute('src') || node.getAttribute('data-src') || ''));
+    const originalImageSources = [...imagesBeforePaste].map(node => ({ node, source: node.getAttribute('src') || node.getAttribute('data-src') || '' }));
+    const originalPresent = () => (!originalText || normalizedText(element.textContent).includes(originalText))
+      && (() => {
+        const remaining = [...element.querySelectorAll('img')];
+        return originalImageSources.every(original => {
+          const index = remaining.findIndex(node => node === original.node || (original.source
+            && (node.getAttribute('src') || node.getAttribute('data-src') || '') === original.source));
+          if (index < 0) return false;
+          remaining.splice(index, 1);
+          return true;
+        });
+      })();
+    const fingerprint = imageFingerprint(image);
+    const existing = matchingImage(element, image, fingerprint);
+    const readyImage = node => {
+      if (!node?.complete || node.naturalWidth <= 0 || !nativeActionVisible(node)) return false;
+      const source = node.getAttribute('src') || node.getAttribute('data-src') || '';
+      if (/^(blob:|data:image\/(png|jpe?g|gif|webp);base64,)/i.test(source)) return true;
+      try { const url = new URL(source, location.href); return url.protocol === 'https:' && url.hostname === 'mmbiz.qpic.cn'; }
+      catch { return false; }
+    };
+    const deadline = Date.now() + 3000;
+    const observe = async find => {
+      let stableNode = null;
+      let stableSource = '';
+      let stableSince = 0;
+      while (true) {
+        ensureCurrent();
+        const node = find();
+        if (readyImage(node) && originalPresent()
+          && element.querySelectorAll('img').length >= imagesBeforePaste.size + (existing ? 0 : 1)) {
+          const source = node.getAttribute('src') || node.getAttribute('data-src') || '';
+          if (stableNode === node && stableSource === source && Date.now() - stableSince >= 100) return node;
+          if (stableNode !== node || stableSource !== source) {
+            stableNode = node; stableSource = source; stableSince = Date.now();
+          }
+        } else { stableNode = null; stableSince = 0; }
+        if (Date.now() >= deadline) throw new Error(originalPresent()
+          ? '尾图插入未能确认，请检查当前稿件和图片转存状态后手动处理'
+          : '尾图处理后未能确认原文完整，请检查当前稿件后手动处理');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    };
+    if (existing) {
+      const observed = await observe(() => matchingImage(element, image, fingerprint));
+      observed.dataset.moliImage = fingerprint;
+      const movedToEnd = moveTailImageToEnd(element, image, fingerprint);
+      await observe(() => matchingImage(element, image, fingerprint));
+      return { inserted: false, duplicate: true, movedToEnd };
+    }
     element.focus();
     selectContents(element, 'bottom');
     let handledByWechat = false;
     try {
       const transfer = new DataTransfer();
-      transfer.items.add(dataUrlToFile(image));
+      transfer.items.add(file);
       const pasteEvent = new ClipboardEvent('paste', {
         bubbles: true, cancelable: true, composed: true, clipboardData: transfer
       });
@@ -671,22 +755,24 @@
       const safeDataUrl = /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i.test(image.dataUrl)
         ? image.dataUrl : '';
       if (!safeDataUrl) throw new Error('尾图格式不受支持');
-      const fingerprint = imageFingerprint(image);
       const html = `<p style="margin:26px 0 0;text-align:center;"><img src="${safeDataUrl}" data-moli-image="${fingerprint}" alt="" style="display:block;max-width:100%;height:auto;margin:0 auto;" /></p>`;
       if (!element.ownerDocument.execCommand('insertHTML', false, html)) element.insertAdjacentHTML('beforeend', html);
       element.dispatchEvent(new InputEvent('input', {
         bubbles: true, composed: true, inputType: 'insertFromPaste', data: null
       }));
     }
+    const insertedImage = await observe(() => {
+      const candidates = [...element.querySelectorAll('img')].filter(node => !imagesBeforePaste.has(node)
+        && !originalSources.has(node.getAttribute('src') || node.getAttribute('data-src') || ''));
+      return candidates.length === 1 ? candidates[0] : null;
+    });
+    insertedImage.dataset.moliImage = fingerprint;
+    moveTailImageToEnd(element, image, fingerprint);
+    await observe(() => matchingImage(element, image, fingerprint));
     const fingerprints = new Set(String(element.dataset.moliImages || '').split(',').filter(Boolean));
-    const fingerprint = imageFingerprint(image);
     fingerprints.add(fingerprint);
     element.dataset.moliImages = [...fingerprints].join(',');
-    const insertedImage = [...element.querySelectorAll('img')].find(node => !imagesBeforePaste.has(node));
-    if (insertedImage) insertedImage.dataset.moliImage = fingerprint;
-    moveTailImageToEnd(element, image);
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-    return { inserted: true, uploadedByWechat: handledByWechat };
+    return { inserted: true, handledByWechat };
   }
 
   function nativeRepostMetadata() {
@@ -883,6 +969,7 @@
 
   async function importRepost(payload) {
     if (!payload.permissionConfirmed) throw new Error('请先确认已获得转载及修改权限');
+    const tailFile = await validatedTailImageFile(payload.tailImage);
     const fetched = await chrome.runtime.sendMessage({ type: 'MOLI_FETCH_ARTICLE', url: payload.url });
     if (!fetched?.ok) throw new Error(fetched?.error || '读取原文失败');
     const article = parseWechatArticle(fetched.html, fetched.finalUrl || payload.url);
@@ -916,10 +1003,10 @@
       fingerprints.delete(imageFingerprint(payload.tailImage));
       bodyEditor.dataset.moliImages = [...fingerprints].join(',');
     }
-    const imageResult = pasteImageIntoEditable(bodyEditor, payload.tailImage);
+    const imageResult = await pasteImageIntoEditable(bodyEditor, payload.tailImage, { file: tailFile });
     if (imageResult.duplicate && imageResult.movedToEnd) warnings.push('全文中已存在相同尾图，已保留并移动到文章结尾。');
     else if (imageResult.duplicate) warnings.push('全文中已存在相同尾图，已跳过重复添加。');
-    if (imageResult.inserted && !imageResult.uploadedByWechat) warnings.push('尾图已插入，保存前请确认公众号完成图片转存。');
+    if (imageResult.inserted) warnings.push('尾图已显示，保存前请确认公众号完成图片转存。');
     if (!article.isOriginal) warnings.push('未检测到原创标识，已按普通新文章导入。');
     return {
       message: `已导入《${article.title}》`,
@@ -1005,6 +1092,8 @@
       }
     };
     ensureCurrent();
+    const tailFile = payload.insertBody && repost.canModify ? await validatedTailImageFile(payload.tailImage) : null;
+    ensureCurrent();
     await clearPendingPublicFallback();
     ensureCurrent();
     const recommendationTitle = (payload.noteTitle || '编者荐语').slice(0, 10);
@@ -1058,9 +1147,9 @@
         else if (hasPlatformAttribution) warnings.push('微信已提供原生来源介绍，已跳过重复添加。');
         else if (hasAttribution) warnings.push('全文中已存在相同来源署名，已跳过重复添加。');
         if (hasNote) warnings.push('全文中已存在相同正文增补，已跳过重复添加。');
-        const imageResult = pasteImageIntoEditable(bodyEditor, payload.tailImage);
+        const imageResult = await pasteImageIntoEditable(bodyEditor, payload.tailImage, { file: tailFile, ensureCurrent });
         if (imageResult.duplicate) warnings.push('全文中已存在相同尾图，已跳过重复添加。');
-        if (imageResult.inserted && !imageResult.uploadedByWechat) warnings.push('尾图已插入，保存前请确认公众号完成图片转存。');
+        if (imageResult.inserted) warnings.push('尾图已显示，保存前请确认公众号完成图片转存。');
         if (!metadata.publisher || !metadata.author) warnings.push('来源账号或作者未完整识别，请检查文首署名。');
       } else {
         warnings.push('该原文未授予正文修改权限，未改标题和正文；如有单独授权，可使用下方公开正文直导。');

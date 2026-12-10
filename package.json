@@ -1,11 +1,11 @@
 {
   "name": "moli-wechat-studio",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "private": true,
   "description": "微信公众号排版、转载与发布工作台",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/app.js && node --check public/local-store.js && node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/panel.js && node --check tests/pending-repost-fixture.js && node --check tests/pending-repost-browser-test.cjs && node --check tests/local-storage-fixture.js && node --check tests/public-browser-test.cjs && node --check tests/publish-flow-fixture.js && node --check tests/append-body-fixture.js && node --test tests/*.test.js",
+    "check": "node --check server.js && node --check public/app.js && node --check public/local-store.js && node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/panel.js && node --check tests/pending-repost-fixture.js && node --check tests/pending-repost-browser-test.cjs && node --check tests/local-storage-fixture.js && node --check tests/public-browser-test.cjs && node --check tests/publish-flow-fixture.js && node --check tests/append-body-fixture.js && node --check tests/tail-image-data.js && node --check tests/tail-image-fixture.js && node --test tests/*.test.js",
     "test:e2e": "node tests/extension-browser-test.cjs && node tests/panel-settings-test.cjs && node tests/pending-repost-browser-test.cjs && node tests/public-browser-test.cjs"
   },
   "engines": {

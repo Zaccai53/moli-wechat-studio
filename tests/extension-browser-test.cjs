@@ -187,7 +187,7 @@ let browser;
     tailImage: {
       name: 'tail.png',
       type: 'image/png',
-      dataUrl: 'data:image/png;base64,iVBORw0KGgo='
+      dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOfoAAAAASUVORK5CYII='
     }
   });
   assert.equal(await page.locator('.js_reprint_recommend_title').inputValue(), '荐语');
@@ -211,7 +211,7 @@ let browser;
     tailImage: {
       name: 'tail.png',
       type: 'image/png',
-      dataUrl: 'data:image/png;base64,iVBORw0KGgo='
+      dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOfoAAAAASUVORK5CYII='
     }
   });
   assert.equal(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), bodyAfterFirstSupplement);
@@ -281,7 +281,7 @@ let browser;
     tailImage: {
       name: 'tail.png',
       type: 'image/png',
-      dataUrl: 'data:image/png;base64,iVBORw0KGgo='
+      dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOfoAAAAASUVORK5CYII='
     }
   };
   const [firstImport, secondImport] = await Promise.all([
