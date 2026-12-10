@@ -1405,6 +1405,15 @@
   async function handleAction(action, payload) {
     switch (action) {
       case 'STATUS': return editorStatus();
+      case 'GET_REPOST_ARTICLE': {
+        if (!nativeRepostState().ready) throw new Error('请先选择转载原文、填写原文链接，或粘贴文章内容');
+        const editor = findBodyEditor() || findFirst(['#ueditor_0 .rich_media_content .ProseMirror', '#ueditor_0 .rich_media_content', '#js_content']);
+        const text = editor?.innerText || editor?.textContent || '';
+        if (!text.trim()) throw new Error('未读到原文文字，可填写链接或粘贴文章内容后生成');
+        if (text.length > 60000) throw new Error('原文超过 6 万字符，请粘贴需要推荐的部分');
+        return { title: currentTitle(), text: text.trim() };
+      }
+
       case 'APPLY_MARKDOWN':
         await clearPendingNativeApply();
         await clearPendingPublicFallback();

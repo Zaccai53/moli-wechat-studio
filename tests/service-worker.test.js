@@ -116,3 +116,29 @@ test('unrelated runtime messages neither read nor write default settings', () =>
   const listener = loadWorker(unexpected, { get: unexpected, set: unexpected });
   assert.equal(listener({ type: 'OTHER_FEATURE' }, {}, unexpected), false);
 });
+
+test('model messages reject content scripts and unrelated extension frames before any I/O', async () => {
+  const unexpected=()=>{throw Error('must not access credentials or network');};
+  const listener=loadWorker(unexpected,{get:unexpected,set:unexpected});
+  chrome.runtime.id='synthetic-extension';chrome.runtime.getURL=file=>`chrome-extension://synthetic-extension/${file}`;
+  for(const sender of [{id:chrome.runtime.id,url:'https://mp.weixin.qq.com/cgi-bin/appmsg'},{id:chrome.runtime.id,url:chrome.runtime.getURL('other.html')},{id:'other',url:chrome.runtime.getURL('panel.html')}]) {
+    const result=await new Promise(resolve=>assert.equal(listener({type:'MOLI_MODEL_GET'},sender,resolve),true));
+    assert.equal(result.ok,false);assert.match(result.error,/仅允许/);
+  }
+});
+
+test('trusted panel model requests use the worker adapter without exposing its stored key', async () => {
+  let stored=null;
+  global.MoliModelVault={createVault:()=>({get:async()=>stored,set:async value=>{stored=structuredClone(value);},clear:async()=>{stored=null;}})};
+  try {
+    const listener=loadWorker(async()=>new Response(JSON.stringify({choices:[{message:{content:'合成荐语'},finish_reason:'stop'}]})));
+    chrome.runtime.id='synthetic-extension';chrome.runtime.getURL=file=>`chrome-extension://synthetic-extension/${file}`;
+    chrome.permissions={contains:async()=>true};
+    const sender={id:chrome.runtime.id,url:chrome.runtime.getURL('panel.html')};
+    const send=message=>new Promise(resolve=>assert.equal(listener(message,sender,resolve),true));
+    const saved=await send({type:'MOLI_MODEL_SAVE',config:{endpoint:'https://custom.example/v1',protocol:'chat',model:'any-model',auth:'bearer',apiKey:'synthetic-key'}});
+    assert.equal(saved.ok,true);assert.equal(saved.config.hasKey,true);assert.equal(saved.config.apiKey,undefined);
+    assert.equal((await send({type:'MOLI_MODEL_GENERATE',article:{text:'合成原文'}})).text,'合成荐语');
+    await send({type:'MOLI_MODEL_CLEAR'});assert.equal((await send({type:'MOLI_MODEL_GET'})).config,null);
+  } finally {delete global.MoliModelVault;}
+});

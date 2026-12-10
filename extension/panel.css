@@ -46,3 +46,21 @@ footer #publishButton { color: #fff; background: #2f9aa5; border-color: #2f9aa5;
 #status { position: fixed; right: 15px; bottom: 70px; left: 15px; display: none; padding: 10px 12px; color: #fff; background: #233448; border-radius: 8px; box-shadow: 0 10px 30px rgba(20,40,60,.2); font-size: 11px; }
 #status.show { display: block; }
 #status.error { background: #a94740; }
+.model-tools { margin: -2px 0 18px; padding: 12px; border-left: 3px solid #349da7; background: #f7fafb; border-radius: 0 8px 8px 0; }
+.model-toolbar, .model-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.model-tools button { padding: 7px 10px; color: #247f88; }
+.model-tools details { margin-top: 12px; }
+.model-tools summary { cursor: pointer; color: #27394a; font-weight: 600; }
+.model-tools details[open] > summary { margin-bottom: 12px; }
+.model-tools input[type="password"] { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid #ccd9de; border-radius: 8px; background: #fff; }
+.model-tools textarea { min-height: 70px; }
+.model-advanced textarea, #modelEndpoint, #modelName { font-family: SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.model-hint, #modelStatus { color: #71818e; font-size: 10px; font-weight: 400; overflow-wrap: anywhere; }
+#modelStatus[data-error="true"] { color: #a94740; }
+#modelConnectionBadge { color: #247f88; margin-left: 6px; font-size: 10px; font-weight: 400; }
+#noteCandidate { padding: 9px; margin: 10px 0; border: 1px solid #ccd9de; border-radius: 6px; }
+#noteCandidate p { font-size: 10px; color: #71818e; }
+#noteCandidate blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #349da7; outline-offset: 3px; }
+button:disabled { opacity: .55; cursor: wait; }
+[hidden] { display: none !important; }

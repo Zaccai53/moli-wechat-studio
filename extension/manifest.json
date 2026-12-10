@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨流 · 公众号排版助手",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "description": "在微信公众号编辑器内完成 Markdown 排版、转载加工与草稿保存。",
   "permissions": [
     "storage"
@@ -35,7 +35,10 @@
       "resources": [
         "panel.html",
         "panel.css",
-        "panel.js"
+        "panel.js",
+        "model-api.js",
+        "model-panel.js",
+        "lib/article-html.js"
       ],
       "matches": [
         "https://mp.weixin.qq.com/*"
@@ -44,5 +47,11 @@
   ],
   "action": {
     "default_title": "打开墨流排版助手"
-  }
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*"
+  ]
 }

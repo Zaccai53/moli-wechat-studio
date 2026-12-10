@@ -45,6 +45,34 @@
         <label>自定义标题<input id="customTitle" type="text" maxlength="64" placeholder="选择自定义标题时填写"></label>
         <label>荐语标题<input id="noteTitle" type="text" value="编者荐语" maxlength="10"></label>
         <label>官方荐语（最多 120 字）<textarea id="note" rows="4" maxlength="120"></textarea></label>
+        <div class="model-tools">
+          <div class="model-toolbar"><button id="generateNote" type="button">根据原文生成荐语</button><button id="cancelGenerate" type="button" hidden>取消等待</button></div>
+          <p id="modelStatus" role="status">连接模型后，可根据文章内容生成荐语。</p>
+          <div id="noteCandidate" hidden><p>生成期间你修改了内容，以下荐语尚未替换当前输入。</p><blockquote id="candidateText"></blockquote><button id="acceptCandidate" type="button">采用这段荐语</button></div>
+          <details id="modelSettings">
+            <summary>模型连接 <span id="modelConnectionBadge">未配置</span></summary>
+            <p class="model-hint">支持自建服务与第三方中转，不限制厂商。密钥仅保存在此浏览器扩展中；生成时会把原文发送给你配置的接口。</p>
+            <label>接口地址<input id="modelEndpoint" type="url" placeholder="https://your-api.example/v1" autocomplete="off"></label>
+            <label>模型名称<input id="modelName" type="text" placeholder="填写 API 提供的模型标识" autocomplete="off"></label>
+            <label>API 密钥<input id="modelKey" type="password" placeholder="首次填写，保存后不回显" autocomplete="off" spellcheck="false"></label>
+            <label>接口协议<select id="modelProtocol"><option value="chat">OpenAI 兼容 · Chat Completions</option><option value="responses">OpenAI 兼容 · Responses</option><option value="messages">Anthropic 兼容 · Messages</option><option value="gemini">Gemini · generateContent</option><option value="custom">自定义 JSON 接口</option></select></label>
+            <label class="check"><input id="modelAuto" type="checkbox" checked> 搜索或导入转载前，自动根据原文生成荐语</label>
+            <details class="model-advanced"><summary>高级配置</summary>
+              <label>认证方式<select id="modelAuth"><option value="bearer">Authorization: Bearer</option><option value="x-api-key">x-api-key</option><option value="x-goog-api-key">x-goog-api-key</option><option value="none">无需认证（如本地模型）</option></select></label>
+              <label>附加请求头（JSON）<textarea id="modelHeaders" rows="3" spellcheck="false">{}</textarea></label>
+              <label>附加请求参数（JSON）<textarea id="modelExtra" rows="3" spellcheck="false">{}</textarea></label>
+              <p class="model-hint">支持 {{apiKey}}、{{model}} 等占位符。参数设为 null 可移除默认字段，例如 {"max_tokens":null,"max_completion_tokens":1024}。</p>
+              <div id="customModelFields" hidden>
+                <label>请求正文模板（JSON）<textarea id="modelTemplate" rows="5" spellcheck="false">{"model":"{{model}}","prompt":"{{prompt}}"}</textarea></label>
+                <label>荐语响应路径（JSON Pointer）<input id="modelResponsePath" type="text" value="/text" placeholder="/data/text"></label>
+                <p class="model-hint">{{prompt}} 包含荐语要求与原文；也可分别使用 {{system}}、{{article}}、{{title}}。支持非流式 JSON 文本接口；特殊签名、OAuth 或异步任务需另做适配。</p>
+              </div>
+            </details>
+            <div class="model-buttons"><button id="saveModel" type="button">保存连接</button><button id="testModel" type="button">测试已保存连接</button><button id="clearModel" type="button">删除连接</button></div>
+            <p class="model-hint">测试会调用一次模型并可能计费；生成失败不自动重试。更换接口域名时须重新填写密钥。</p>
+          </details>
+          <details><summary>文章内容（无法自动读取时填写）</summary><label>供本次生成使用的原文<textarea id="modelArticle" rows="6" placeholder="粘贴需要推荐的文章正文，不会保存为默认值。"></textarea></label></details>
+        </div>
         <label class="check"><input id="insertBody" type="checkbox" checked> 有修改权限时，添加来源署名、增补内容和尾图</label>
         <label>正文增补内容<textarea id="bodyNote" rows="5" placeholder="例如：转载说明、活动信息、补充观点……"></textarea></label>
         <div class="row two positions">
@@ -73,5 +101,8 @@
   </footer>
   <div id="status" role="status"></div>
   <script src="panel.js"></script>
+  <script src="lib/article-html.js"></script>
+  <script src="model-api.js"></script>
+  <script src="model-panel.js"></script>
 </body>
 </html>

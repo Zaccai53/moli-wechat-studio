@@ -338,8 +338,31 @@ function supplements() {
   };
 }
 
+async function withModel(button, operation) {
+  if (button.disabled) return null;
+  const label = button.textContent;
+  const articleUrl = $('#repostUrl').value;
+  button.disabled = true;
+  try {
+    button.textContent = '正在准备荐语…';
+    const model = await globalThis.MoliModelPanel?.beforeRepostAction();
+    if (model?.proceed === false || articleUrl !== $('#repostUrl').value) {
+      showStatus('本次转载操作已停止，当前输入保留；确认原文后可重新操作');
+      return null;
+    }
+    button.textContent = label;
+    const result = await operation();
+    if (model?.warning) {
+      showStatus('荐语未自动替换；已沿用当前荐语继续操作，请检查模型提示。', true);
+      if (result) result.modelWarning = true;
+    }
+    return result;
+  } catch (error) { showStatus(error.message || '操作失败', true); return null; }
+  finally { button.disabled = false; button.textContent = label; }
+}
+
 $('#searchNativeButton').addEventListener('click', async () => {
-  const result = await run($('#searchNativeButton'), 'SEARCH_NATIVE_REPOST', {
+  const result = await withModel($('#searchNativeButton'), () => run($('#searchNativeButton'), 'SEARCH_NATIVE_REPOST', {
     ...supplements(),
     url: $('#repostUrl').value,
     noteTitle: $('#noteTitle').value,
@@ -348,12 +371,12 @@ $('#searchNativeButton').addEventListener('click', async () => {
     bodyNote: $('#bodyNote').value,
     position: document.querySelector('input[name="nativePosition"]:checked').value,
     permissionConfirmed: $('#permission').checked
-  }, '正在搜索…');
-  if (result) setTimeout(() => request('CLOSE_PANEL'), 650);
+  }, '正在搜索…'));
+  if (result && !result.modelWarning) setTimeout(() => request('CLOSE_PANEL'), 650);
 });
 
 $('#applyNativeButton').addEventListener('click', async () => {
-  const result = await run($('#applyNativeButton'), 'APPLY_NATIVE_REPOST', {
+  const result = await withModel($('#applyNativeButton'), () => run($('#applyNativeButton'), 'APPLY_NATIVE_REPOST', {
     ...supplements(),
     url: $('#repostUrl').value,
     noteTitle: $('#noteTitle').value,
@@ -363,12 +386,14 @@ $('#applyNativeButton').addEventListener('click', async () => {
     bodyNote: $('#bodyNote').value,
     position: document.querySelector('input[name="nativePosition"]:checked').value,
     permissionConfirmed: $('#permission').checked
-  }, '正在应用…');
+  }, '正在应用…'));
   if (result?.pendingSelection) setTimeout(() => request('CLOSE_PANEL'), 650);
   else if (result) refreshEditorStatus();
 });
 
-$('#importButton').addEventListener('click', () => run($('#importButton'), 'IMPORT_REPOST', {
+$('#importButton').addEventListener('click', async () => {
+  if (!$('#permission').checked) { showStatus('请先确认已获得转载及修改权限', true); return; }
+  return withModel($('#importButton'), () => run($('#importButton'), 'IMPORT_REPOST', {
   ...supplements(),
   url: $('#repostUrl').value,
   noteTitle: $('#noteTitle').value,
@@ -377,6 +402,7 @@ $('#importButton').addEventListener('click', () => run($('#importButton'), 'IMPO
   position: document.querySelector('input[name="nativePosition"]:checked').value,
   permissionConfirmed: $('#permission').checked
 }, '正在读取原文…'));
+});
 
 $('#saveButton').addEventListener('click', () => run($('#saveButton'), 'SAVE_DRAFT', {}, '正在保存…'));
 $('#publishButton').addEventListener('click', () => run($('#publishButton'), 'OPEN_PUBLISH', {}, '正在打开…'));

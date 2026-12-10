@@ -1,13 +1,38 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('settings-store.js');
+if (typeof importScripts === 'function') importScripts('settings-store.js', 'model-api.js', 'model-vault.js');
 const settingsStoreApi = globalThis.MoliSettingsStore || require('./settings-store.js');
 const settingsStore = settingsStoreApi.createSettingsStore(chrome.storage?.local);
+
+const modelApi = globalThis.MoliModelApi || require('./model-api.js');
+const modelVaultApi = globalThis.MoliModelVault || require('./model-vault.js');
+const modelService = modelApi.createService({
+  vault: modelVaultApi.createVault(globalThis.indexedDB),
+  fetch: (...args) => fetch(...args),
+  hasPermission: url => chrome.permissions.contains({ origins: [`${url.protocol}//${url.hostname}/*`] })
+});
+const MODEL_ACTIONS = new Set(['MOLI_MODEL_GET', 'MOLI_MODEL_SAVE', 'MOLI_MODEL_CLEAR', 'MOLI_MODEL_GENERATE', 'MOLI_MODEL_TEST']);
 
 const ALLOWED_HOST = 'mp.weixin.qq.com';
 const FETCH_TIMEOUT_MS = 15000;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (MODEL_ACTIONS.has(message?.type)) {
+    // Credentials and paid API requests are only available to our extension panel.
+    if (!chrome.runtime.getURL || _sender?.id !== chrome.runtime.id || _sender?.url !== chrome.runtime.getURL('panel.html')) {
+      sendResponse({ ok: false, error: '模型操作仅允许从墨流面板发起' });
+      return true;
+    }
+    let operation;
+    if (message.type === 'MOLI_MODEL_GET') operation = modelService.get().then(config => ({ config }));
+    if (message.type === 'MOLI_MODEL_SAVE') operation = modelService.save(message.config).then(config => ({ config }));
+    if (message.type === 'MOLI_MODEL_CLEAR') operation = modelService.clear().then(() => ({}));
+    if (message.type === 'MOLI_MODEL_GENERATE') operation = modelService.generate(message.article);
+    if (message.type === 'MOLI_MODEL_TEST') operation = modelService.generate(null, { test: true });
+    operation.then(result => sendResponse({ ok: true, ...result }))
+      .catch(error => sendResponse({ ok: false, error: modelApi.errorMessage(error) }));
+    return true;
+  }
   if (message?.type === 'MOLI_SAVE_SETTINGS') {
     settingsStore.save(message.patch)
       .then(result => sendResponse({ ok: true, ...result }))
