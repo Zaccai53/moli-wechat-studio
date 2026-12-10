@@ -978,17 +978,139 @@
       nativeRepostCanModify: repost.canModify,
       nativePublisher: metadata.publisher,
       nativeAuthor: metadata.author,
-      saveButton: Boolean(findFirst(SELECTORS.save)),
-      publishButton: Boolean(findFirst(SELECTORS.publish)),
+      saveButton: Boolean(nativeControlState(SELECTORS.save).button),
+      publishButton: Boolean(nativeControlState(SELECTORS.publish).button),
       url: location.pathname
     };
   }
 
-  function clickNative(selectorList, missingMessage) {
-    const button = findFirst(selectorList);
-    if (!button) throw new Error(missingMessage);
-    clickWechatAction(button);
-    return { message: '已交给公众号处理，请留意页面提示' };
+  const NATIVE_DIALOG_SELECTOR = '[role="dialog"], .weui-desktop-dialog, .weui-desktop-dialog__wrp, .dialog_wrp';
+  const NATIVE_FEEDBACK_SELECTOR = `${NATIVE_DIALOG_SELECTOR}, [role="alert"], [role="status"], .weui-desktop-toast, .weui-desktop-msg, .tips_global, .page_msg`;
+  let nativeActionBusy = false;
+
+  function nativeActionVisible(element) {
+    if (!isVisible(element)) return false;
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    for (let node = element; node; node = node.parentElement) {
+      const style = node.ownerDocument.defaultView.getComputedStyle(node);
+      if (Number(style.opacity) === 0 || style.display === 'none' || style.visibility === 'collapse') return false;
+    }
+    return true;
+  }
+
+  function nativeActionEnabled(element) {
+    if (element.matches(':disabled') || element.hasAttribute('disabled')) return false;
+    for (let node = element; node; node = node.parentElement) {
+      if (node.inert || node.getAttribute('aria-disabled')?.toLowerCase() === 'true'
+        || node.matches('.disabled, .is-disabled, .weui-desktop-btn_disabled')
+        || node.ownerDocument.defaultView.getComputedStyle(node).pointerEvents === 'none') return false;
+    }
+    return true;
+  }
+
+  function nativeControlState(selectorList) {
+    const seen = new Set();
+    const state = { button: null, found: false, visible: false };
+    const interactive = 'button, input[type="button"], input[type="submit"], a, [role="button"]';
+    for (const selector of selectorList) {
+      for (const match of document.querySelectorAll(selector)) {
+        const children = match.matches(interactive) ? [] : [...match.querySelectorAll(interactive)];
+        for (const candidate of children.length ? children : [match]) {
+          if (seen.has(candidate) || host.contains(candidate)) continue;
+          seen.add(candidate);
+          state.found = true;
+          if (!nativeActionVisible(candidate)) continue;
+          state.visible = true;
+          if (!nativeActionEnabled(candidate)) continue;
+          state.button = candidate;
+          return state;
+        }
+      }
+    }
+    return state;
+  }
+
+  function nativeFeedback(button) {
+    const editor = findBodyEditor();
+    const nodes = new Set(document.querySelectorAll(NATIVE_FEEDBACK_SELECTOR));
+    if (button) nodes.add(button);
+    return new Map([...nodes].filter(node => !host.contains(node) && !editor?.contains(node)
+      && !node.closest('[contenteditable="true"], #js_content')).map(node => [node, {
+      text: String(node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 3000),
+      visible: nativeActionVisible(node),
+      dialog: node.matches(NATIVE_DIALOG_SELECTOR)
+    }]));
+  }
+
+  function nativeFeedbackError(text) {
+    return /(?:保存|发布|发表|群发|操作).{0,12}(?:失败|错误|异常)|权限不足|(?:无|没有).{0,6}权限|不能为空|请填写|网络(?:错误|异常)/.test(text);
+  }
+
+  function ensureNativeActionTarget(button, label) {
+    button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const rect = button.getBoundingClientRect();
+    const view = button.ownerDocument.defaultView;
+    const points = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]];
+    const exposed = points.some(([xFraction, yFraction]) => {
+      const x = rect.left + rect.width * xFraction;
+      const y = rect.top + rect.height * yFraction;
+      if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight) return false;
+      const top = button.ownerDocument.elementFromPoint(x, y);
+      // The user's command came through this extension's own drawer. Native
+      // modals and unrelated overlays must still block underlying controls.
+      return Boolean(top && (button.contains(top) || host.contains(top)));
+    });
+    if (!exposed) throw new Error(`“${label}”按钮被遮挡或不在可操作区域，请先处理公众号页面提示`);
+  }
+
+  async function clickNative(kind, selectorList, label) {
+    if (nativeActionBusy) throw new Error('上一项公众号操作仍在处理中，请先查看页面结果');
+    const control = nativeControlState(selectorList);
+    const before = nativeFeedback(control.button);
+    if (kind === 'publish' && [...before.values()].some(item => item.visible && item.dialog
+      && /发表|发布|群发/.test(item.text) && !nativeFeedbackError(item.text))) {
+      return { confirmed: true, alreadyOpen: true, message: '发表窗口已经打开，请在公众号页面核对后自行确认' };
+    }
+    if (!control.found) throw new Error(`未找到“${label}”按钮`);
+    if (!control.visible) throw new Error(`“${label}”按钮当前不可见，请先打开正确的公众号编辑页面`);
+    if (!control.button) throw new Error(`“${label}”按钮当前不可用，请先处理公众号页面提示`);
+    const button = control.button;
+    ensureNativeActionTarget(button, label);
+    nativeActionBusy = true;
+    try {
+      return await new Promise((resolve, reject) => {
+        let finished = false;
+        let timer;
+        const finish = (result, error) => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          observer.disconnect();
+          error ? reject(error) : resolve(result);
+        };
+        const check = () => {
+          const changed = [...nativeFeedback(button)].map(([node, item]) => ({ item, old: before.get(node) }))
+            .filter(({ item, old }) => item.visible && (!old?.visible || old.text !== item.text));
+          const failure = changed.find(({ item }) => nativeFeedbackError(item.text));
+          if (failure) return finish(null, new Error(`公众号提示：${failure.item.text}`));
+          const confirmed = changed.some(({ item }) => kind === 'save'
+            ? /^(?:(?:草稿)?保存(?:草稿)?成功|保存完成|已(?:自动)?保存)/.test(item.text)
+            : item.dialog && /发表|发布|群发/.test(item.text));
+          if (confirmed) finish({ confirmed: true, message: kind === 'save'
+            ? '公众号已提示保存成功' : '已打开发表窗口，请在公众号页面核对后自行确认' });
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+        timer = setTimeout(() => finish({ confirmed: false, message: kind === 'save'
+          ? '已点击“保存为草稿”，尚未看到保存结果，请检查公众号页面'
+          : '已点击“发表”，尚未确认发表窗口是否打开，请检查公众号页面' }), 3500);
+        try { clickWechatAction(button); check(); }
+        catch (error) { finish(null, error); }
+      });
+    } finally {
+      nativeActionBusy = false;
+    }
   }
 
   async function handleAction(action, payload) {
@@ -1002,8 +1124,8 @@
         return queueImportRepost(payload);
       case 'APPLY_NATIVE_REPOST': return applyNativeRepost(payload);
       case 'ENHANCE_NATIVE_REPOST': return applyNativeRepost(payload);
-      case 'SAVE_DRAFT': return clickNative(SELECTORS.save, '未找到“保存为草稿”按钮');
-      case 'OPEN_PUBLISH': return clickNative(SELECTORS.publish, '未找到“发表”按钮');
+      case 'SAVE_DRAFT': return clickNative('save', SELECTORS.save, '保存为草稿');
+      case 'OPEN_PUBLISH': return clickNative('publish', SELECTORS.publish, '发表');
       case 'CLOSE_PANEL': drawer.classList.remove('is-open'); return { message: 'closed' };
       default: throw new Error(`未知操作：${action}`);
     }

@@ -27,7 +27,9 @@
     <a class="js_search_btn" href="javascript:window.blockedSearchJavascriptUrl=(window.blockedSearchJavascriptUrl||0)+1" onclick="window.searched=(window.searched||0)+1">搜索</a>
     <p class="js_search_error"></p>
   </div>
-  <span id="js_submit"><button type="button" onclick="window.saved=(window.saved||0)+1">保存为草稿</button></span>
-  <span id="js_send"><button type="button" onclick="window.published=(window.published||0)+1">发表</button></span>
+  <span id="js_submit"><button type="button" onclick="window.saved=(window.saved||0)+1;document.getElementById('fixture-save-feedback').hidden=false;document.getElementById('fixture-save-feedback').textContent='保存成功'">保存为草稿</button></span>
+  <span id="js_send"><button type="button" onclick="window.published=(window.published||0)+1;document.getElementById('fixture-publish-dialog').hidden=false">发表</button></span>
+  <div id="fixture-save-feedback" role="status" hidden></div>
+  <div id="fixture-publish-dialog" role="dialog" hidden>确认发表<button type="button" onclick="window.confirmedPublish=(window.confirmedPublish||0)+1">确认</button></div>
 </body>
 </html>

@@ -94,7 +94,7 @@ let browser;
   async function request(action, payload = {}) {
     return panelFrame.evaluate(({ action, payload }) => new Promise((resolve, reject) => {
       const requestId = `test-${Math.random()}`;
-      const timer = setTimeout(() => reject(new Error('message timeout')), 2000);
+      const timer = setTimeout(() => reject(new Error('message timeout')), 12000);
       addEventListener('message', function listener(event) {
         if (event.data?.source !== 'moli-host' || event.data.requestId !== requestId) return;
         clearTimeout(timer);
@@ -351,8 +351,11 @@ let browser;
   assert.equal(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), bodyBeforeEmptyImport);
   assert.equal(await page.locator('#title').inputValue(), titleBeforeEmptyImport);
 
-  await request('SAVE_DRAFT');
-  await request('OPEN_PUBLISH');
+  await page.addScriptTag({ path: path.join(__dirname, 'native-actions-fixture.js') });
+  const nativeActions = await page.evaluate(() => MoliNativeActionTests.run());
+  assert.equal(nativeActions.length, 23);
+  assert.equal((await request('SAVE_DRAFT')).confirmed, true);
+  assert.equal((await request('OPEN_PUBLISH')).confirmed, true);
   assert.equal(await page.evaluate(() => window.saved), 1);
   assert.equal(await page.evaluate(() => window.published), 1);
 
