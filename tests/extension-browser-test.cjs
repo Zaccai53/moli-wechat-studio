@@ -28,6 +28,7 @@ let browser;
   });
   await homePage.reload();
   await homePage.addScriptTag({ path: path.join(__dirname, '../extension/lib/markdown.js') });
+  await homePage.addScriptTag({ path: path.join(__dirname, '../extension/lib/article-html.js') });
   await homePage.addScriptTag({ path: path.join(__dirname, '../extension/content-script.js') });
   await homePage.waitForSelector('.home-repost .moli-native-repost-entry');
   assert.equal(await homePage.locator('.home-repost .moli-native-repost-entry').getAttribute('title'), '选中文章后，墨流会自动打开转载配置');
@@ -60,7 +61,7 @@ let browser;
           return {
             ok: true,
             finalUrl: message.url,
-            html: `<!doctype html><html><head>
+            html: window.moliFixtureHtml || `<!doctype html><html><head>
               <meta property="og:title" content="公开文章">
               <meta property="og:description" content="公开文章摘要">
               <meta property="og:article:author" content="来源公众号">
@@ -82,6 +83,7 @@ let browser;
   });
   await page.reload();
   await page.addScriptTag({ path: path.join(__dirname, '../extension/lib/markdown.js') });
+  await page.addScriptTag({ path: path.join(__dirname, '../extension/lib/article-html.js') });
   await page.addScriptTag({ path: path.join(__dirname, '../extension/content-script.js') });
 
   const panelFrame = page.frames().find(frame => frame !== page.mainFrame());
@@ -321,6 +323,33 @@ let browser;
   assert.match(await page.locator('.moli-host-notice').innerText(), /自动改用公开正文直导/);
   assert.equal(await page.evaluate(() => window.moliStoredValues?.moliPendingPublicFallback), undefined);
   assert.equal(await page.locator('#ueditor_0 .ProseMirror').getByText('公开正文', { exact: true }).count(), 1);
+
+  await page.evaluate(() => {
+    window.moliFixtureHtml = '<meta property="og:title" content="嵌套清洗验证">'
+      + '<div id="js_content"><section style="color:#234567;position:fixed;z-index:999999;background-image:url(https://example.test/tracker)">'
+      + '<div><p>第一段</p></div><p>第二段应保留</p><table><tr><td>表格内容</td></tr></table>'
+      + '<img src="https://example.test/allowed.png" onerror="window.moliUnsafeExecuted=true">'
+      + '<svg><script>window.moliUnsafeExecuted=true</script></svg>'
+      + '<iframe src="https://example.test/frame"></iframe><a href="javascript:alert(1)">链接文本</a>'
+      + '</section></div>';
+  });
+  await request('IMPORT_REPOST', { ...importPayload, tailImage: null });
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror').getByText('第二段应保留', { exact: true }).count(), 1);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror table').count(), 1);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror img').count(), 1);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror script, #ueditor_0 .ProseMirror svg, #ueditor_0 .ProseMirror iframe').count(), 0);
+  assert.equal(await page.evaluate(() => Boolean(window.moliUnsafeExecuted)), false);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror').evaluate(element =>
+    [...element.querySelectorAll('*')].some(node => node.style.position || node.style.zIndex)), false);
+
+  const bodyBeforeEmptyImport = await page.locator('#ueditor_0 .ProseMirror').innerHTML();
+  const titleBeforeEmptyImport = await page.locator('#title').inputValue();
+  await page.evaluate(() => {
+    window.moliFixtureHtml = '<meta property="og:title" content="组件文章"><div id="js_content"><svg><text>组件</text></svg></div>';
+  });
+  await assert.rejects(request('IMPORT_REPOST', { ...importPayload, tailImage: null }), /没有可导入的文字或图片/);
+  assert.equal(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), bodyBeforeEmptyImport);
+  assert.equal(await page.locator('#title').inputValue(), titleBeforeEmptyImport);
 
   await request('SAVE_DRAFT');
   await request('OPEN_PUBLISH');

@@ -394,8 +394,7 @@
   }
 
   function plainTextFromHtml(html) {
-    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
-    return doc.body.textContent || '';
+    return MoliArticleHtml.parseInertHtml(html).textContent || '';
   }
 
   function normalizedText(value) {
@@ -475,26 +474,8 @@
     return doc.querySelector(`meta[property="${property}"], meta[name="${property}"]`)?.content?.trim() || '';
   }
 
-  function sanitizeArticleContent(container) {
-    const clone = container.cloneNode(true);
-    clone.querySelectorAll('script, style, iframe, form, input, button, noscript, mp-common-profile, wx-open-launch-weapp').forEach(node => node.remove());
-    clone.querySelectorAll('*').forEach(node => {
-      for (const attribute of [...node.attributes]) {
-        const keep = ['style', 'src', 'data-src', 'alt', 'href', 'width', 'height'].includes(attribute.name);
-        if (!keep || /^on/i.test(attribute.name)) node.removeAttribute(attribute.name);
-      }
-      if (node.tagName === 'IMG') {
-        const source = node.getAttribute('data-src') || node.getAttribute('src');
-        if (source && /^https:\/\//i.test(source)) node.setAttribute('src', source);
-        node.style.maxWidth = '100%';
-        node.style.height = 'auto';
-      }
-      if (node.tagName === 'A') {
-        const href = node.getAttribute('href') || '';
-        if (!/^https:\/\//i.test(href)) node.removeAttribute('href');
-      }
-    });
-    return clone.innerHTML;
+  function sanitizeArticleContent(container, sourceUrl) {
+    return MoliArticleHtml.sanitizeContent(container, { baseUrl: sourceUrl, requireContent: true });
   }
 
   function scriptString(html, variableName) {
@@ -506,7 +487,7 @@
   }
 
   function parseWechatArticle(html, sourceUrl) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const doc = MoliArticleHtml.parseInertHtml(html);
     const content = doc.querySelector('#js_content');
     if (!content) throw new Error('未识别到原文正文');
     const title = getMeta(doc, 'og:title')
@@ -524,7 +505,7 @@
     const digest = getMeta(doc, 'og:description');
     const isOriginal = Boolean(doc.querySelector('#copyright_logo, #js_original_tag'))
       || /copyright_stat\s*=\s*["']?[1-9]/.test(html);
-    return { title, author, publisher, digest, sourceUrl, isOriginal, content: sanitizeArticleContent(content) };
+    return { title, author, publisher, digest, sourceUrl, isOriginal, content: sanitizeArticleContent(content, sourceUrl) };
   }
 
   function editorNote(text, label = '编者按') {

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const http = require('node:http');
 const { fetchAllowedImport, startServer } = require('../server.js');
 
 test('local server binds to loopback by default', async t => {
@@ -50,4 +51,43 @@ test('server-side import bounds every upstream request', async t => {
   await fetchAllowedImport('https://mp.weixin.qq.com/s/example');
   assert.ok(requestOptions.signal instanceof AbortSignal);
   assert.equal(requestOptions.redirect, 'manual');
+});
+
+test('local HTTP import returns a complete cleaned article and serves the shared browser module', async t => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    status: 200, ok: true, url: 'https://mp.weixin.qq.com/s/synthetic',
+    text: async () => '<meta property="og:title" content="合成文章"><div id="js_content">'
+      + '<div><p>第一段</p></div><p style="position:fixed;color:#123456">第二段</p>'
+      + '<svg><script>alert(1)</script></svg></div>'
+  });
+  t.after(() => { global.fetch = originalFetch; });
+  const running = startServer(0);
+  t.after(() => new Promise((resolve, reject) => running.close(error => error ? reject(error) : resolve())));
+  await once(running, 'listening');
+  function request(pathname, payload) {
+    return new Promise((resolve, reject) => {
+      const body = payload ? JSON.stringify(payload) : '';
+      const req = http.request({
+        hostname: '127.0.0.1', port: running.address().port, path: pathname,
+        method: payload ? 'POST' : 'GET',
+        headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}
+      }, response => {
+        let output = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { output += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode, body: output }));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+  const imported = await request('/api/wechat/import', { url: 'https://mp.weixin.qq.com/s/synthetic' });
+  assert.equal(imported.status, 200);
+  const result = JSON.parse(imported.body);
+  assert.equal(result.title, '合成文章');
+  assert.equal(result.content, '<div><p>第一段</p></div><p style="color:#123456">第二段</p>');
+  const shared = await request('/shared/article-html.js');
+  assert.equal(shared.status, 200);
+  assert.match(shared.body, /initMoliArticleHtml/);
 });

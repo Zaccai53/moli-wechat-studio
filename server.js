@@ -1,6 +1,8 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { parse } = require('parse5');
+const ArticleHtml = require('./extension/lib/article-html.js');
 
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -113,40 +115,47 @@ function readBody(req) {
   });
 }
 
-function decodeHtml(value = '') {
-  return value
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function attribute(node, name) {
+  return node.attrs?.find(item => item.name === name)?.value || '';
 }
 
-function getMeta(html, property) {
-  const safe = property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const patterns = [
-    new RegExp(`<meta[^>]+(?:property|name)=["']${safe}["'][^>]+content=["']([^"']*)["'][^>]*>`, 'i'),
-    new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${safe}["'][^>]*>`, 'i')
-  ];
-  return decodeHtml((html.match(patterns[0]) || html.match(patterns[1]) || [])[1] || '');
+function findNode(root, predicate) {
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop();
+    if (predicate(node)) return node;
+    for (let index = (node.childNodes?.length || 0) - 1; index >= 0; index -= 1) pending.push(node.childNodes[index]);
+  }
+  return null;
+}
+
+function nodeText(root) {
+  let text = '';
+  if (root) findNode(root, node => {
+    if (node.nodeName === '#text') text += node.value;
+    return false;
+  });
+  return text.trim();
+}
+
+function getMeta(document, property) {
+  const node = findNode(document, item => item.tagName === 'meta'
+    && (attribute(item, 'property') || attribute(item, 'name')).toLowerCase() === property);
+  return node ? attribute(node, 'content').trim() : '';
 }
 
 function extractWechatArticle(html, url) {
-  const contentMatch = html.match(/<div[^>]+id=["']js_content["'][^>]*>([\s\S]*?)<\/div>\s*<script/i)
-    || html.match(/<div[^>]+id=["']js_content["'][^>]*>([\s\S]*?)<\/div>/i);
-  if (!contentMatch) throw new Error('未识别到公众号正文，链接可能已失效或需要验证');
-
-  let content = contentMatch[1]
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\sdata-src=/gi, ' src=')
-    .replace(/\sdata-original=/gi, ' src=')
-    .replace(/\son\w+\s*=\s*(["']).*?\1/gi, '');
-
-  const title = getMeta(html, 'og:title')
-    || decodeHtml((html.match(/<h1[^>]+id=["']activity-name["'][^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '').replace(/<[^>]+>/g, '').trim()
+  const document = parse(html);
+  const contentNode = findNode(document, node => attribute(node, 'id') === 'js_content');
+  if (!contentNode) throw new Error('未识别到公众号正文，链接可能已失效或需要验证');
+  const content = ArticleHtml.sanitizeContent(contentNode, { baseUrl: url, requireContent: true });
+  const title = getMeta(document, 'og:title')
+    || nodeText(findNode(document, node => attribute(node, 'id') === 'activity-name'))
     || '转载文章';
-  const author = getMeta(html, 'og:article:author')
-    || decodeHtml((html.match(/id=["']js_name["'][^>]*>([\s\S]*?)<\/a>/i) || [])[1] || '').replace(/<[^>]+>/g, '').trim();
-  const cover = getMeta(html, 'og:image');
-  const digest = getMeta(html, 'og:description');
+  const author = getMeta(document, 'og:article:author')
+    || nodeText(findNode(document, node => attribute(node, 'id') === 'js_name'));
+  const cover = ArticleHtml.safeUrl(getMeta(document, 'og:image'), url);
+  const digest = getMeta(document, 'og:description');
   return { title, author, cover, digest, content, sourceUrl: url };
 }
 
@@ -239,8 +248,10 @@ async function handleApi(req, res, pathname) {
 
 function serveFile(res, pathname) {
   const requestPath = pathname === '/' ? '/index.html' : pathname;
-  const filePath = path.normalize(path.join(PUBLIC_DIR, requestPath));
-  if (!filePath.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: '禁止访问' });
+  const sharedArticleScript = pathname === '/shared/article-html.js';
+  const filePath = sharedArticleScript ? path.join(__dirname, 'extension/lib/article-html.js')
+    : path.normalize(path.join(PUBLIC_DIR, requestPath));
+  if (!sharedArticleScript && !filePath.startsWith(`${PUBLIC_DIR}${path.sep}`)) return sendJson(res, 403, { error: '禁止访问' });
   fs.readFile(filePath, (error, data) => {
     if (error) {
       if (error.code === 'ENOENT') return sendJson(res, 404, { error: '页面不存在' });

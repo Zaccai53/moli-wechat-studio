@@ -152,16 +152,8 @@ function parseMarkdown(source) {
   return html.join('');
 }
 
-function sanitizeImportedHtml(html) {
-  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
-  doc.querySelectorAll('script, iframe, form, input, button, style, link').forEach(node => node.remove());
-  doc.querySelectorAll('*').forEach(node => {
-    [...node.attributes].forEach(attr => {
-      if (/^on/i.test(attr.name) || ['id', 'class', 'contenteditable'].includes(attr.name)) node.removeAttribute(attr.name);
-      if ((attr.name === 'href' || attr.name === 'src') && /^javascript:/i.test(attr.value)) node.removeAttribute(attr.name);
-    });
-  });
-  return doc.body.firstElementChild?.innerHTML || '';
+function sanitizeImportedHtml(html, sourceUrl) {
+  return MoliArticleHtml.sanitizeHtml(html, { baseUrl: sourceUrl, requireContent: true });
 }
 
 function getTitleFromMarkdown(markdown) {
@@ -287,8 +279,9 @@ async function importWechatArticle() {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
+    const importedHtml = sanitizeImportedHtml(result.content, result.sourceUrl);
     state.importedMeta = result;
-    state.importedHtml = sanitizeImportedHtml(result.content);
+    state.importedHtml = importedHtml;
     if (result.author) { state.author = result.author; authorInput.value = result.author; }
     if (result.digest) { state.digest = result.digest; digestInput.value = result.digest; }
     $('#importStatus').textContent = `已读取《${result.title}》，可在右侧预览并调整。`;

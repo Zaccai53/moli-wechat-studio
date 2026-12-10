@@ -1,6 +1,6 @@
 {
   "name": "moli-wechat-studio",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "description": "微信公众号排版、转载与发布工作台",
   "scripts": {
@@ -13,5 +13,8 @@
   },
   "devDependencies": {
     "playwright": "1.57.0"
+  },
+  "dependencies": {
+    "parse5": "7.3.0"
   }
 }
