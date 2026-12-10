@@ -9,6 +9,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ALLOWED_IMPORT_HOST = 'mp.weixin.qq.com';
 const UPSTREAM_TIMEOUT_MS = 15000;
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const BODY_TIMEOUT_MS = 15000;
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -100,18 +102,65 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req) {
+function readBody(req, { maxBytes = MAX_BODY_BYTES, timeoutMs = BODY_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', chunk => {
-      data += chunk;
-      if (data.length > 10 * 1024 * 1024) reject(new Error('请求内容超过 10MB'));
-    });
-    req.on('end', () => {
-      try { resolve(data ? JSON.parse(data) : {}); }
-      catch { reject(new Error('请求内容不是有效 JSON')); }
-    });
-    req.on('error', reject);
+    const chunks = [];
+    let received = 0;
+    let settled = false;
+    let timer;
+    const bodyError = (message, status, closeConnection = false) => Object.assign(new Error(message), { status, closeConnection });
+    const cleanup = () => {
+      clearTimeout(timer);
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('aborted', onAborted);
+      req.removeListener('error', onError);
+    };
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      chunks.length = 0;
+      req.pause();
+      // An aborted/destroyed request can emit an error after its abort event.
+      req.once('error', () => {});
+      reject(error);
+    };
+    const onData = chunk => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (buffer.length > maxBytes - received) {
+        fail(bodyError('请求内容超过 10MB', 413, true));
+        return;
+      }
+      received += buffer.length;
+      chunks.push(buffer);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      try {
+        // Decode after joining byte chunks so split UTF-8 characters survive.
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, received));
+        const body = text ? JSON.parse(text) : {};
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('object required');
+        settled = true;
+        cleanup();
+        chunks.length = 0;
+        resolve(body);
+      } catch {
+        fail(bodyError('请求内容不是有效的 JSON 对象', 400));
+      }
+    };
+    const onAborted = () => fail(bodyError('请求上传已中断', 400, true));
+    const onError = () => fail(bodyError('请求上传失败', 400, true));
+    if (Number(req.headers['content-length']) > maxBytes) {
+      fail(bodyError('请求内容超过 10MB', 413, true));
+      return;
+    }
+    timer = setTimeout(() => fail(bodyError('请求上传超过 15 秒，请重试', 408, true)), timeoutMs);
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('aborted', onAborted);
+    req.once('error', onError);
   });
 }
 
@@ -268,7 +317,13 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) await handleApi(req, res, pathname);
     else serveFile(res, pathname);
   } catch (error) {
-    console.error(error);
+    if (!error.status || error.status >= 500) console.error(error);
+    if (res.destroyed || req.aborted) return;
+    if (res.headersSent) { res.destroy(); return; }
+    if (error.closeConnection) {
+      res.setHeader('Connection', 'close');
+      res.once('finish', () => req.destroy());
+    }
     sendJson(res, error.status || 500, { error: error.message || '服务暂时不可用', details: error.details });
   }
 });
@@ -286,6 +341,7 @@ module.exports = {
   extractWechatArticle,
   fetchAllowedImport,
   fetchJsonWithTimeout,
+  readBody,
   server,
   startServer
 };
