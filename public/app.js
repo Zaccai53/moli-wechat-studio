@@ -32,19 +32,13 @@ const SAMPLE = `# AI 不会替代你，但会重新定义“会工作”
 
 愿每一次发布，都配得上你投入的注意力。`;
 
-const state = {
-  mode: 'write',
-  markdown: localStorage.getItem('moli-current') || SAMPLE,
-  importedHtml: '',
-  importedMeta: null,
-  theme: localStorage.getItem('moli-theme') || 'clear',
-  rhythm: 'relaxed',
-  fontSize: 16,
-  contentWidth: 100,
-  author: localStorage.getItem('moli-author') || '墨流编辑台',
-  digest: '',
-  saveTimer: null
-};
+const localStore = MoliLocalStore.create(() => window.localStorage, {
+  markdown: SAMPLE, theme: 'clear', author: '墨流编辑台'
+});
+const restoredDocument = localStore.readDocument();
+const state = { ...restoredDocument.document, saveTimer: null };
+let preserveCurrentOnSave = false;
+let lastSaveError = '';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -207,17 +201,58 @@ function updateSpectrum() {
   }).join('');
 }
 
-function markSaving() {
-  $('.document-state').classList.add('saving');
-  $('#saveState').textContent = '正在保存…';
+function documentSnapshot() {
+  return { ...state, version: 1, insertContent: $('#insertContent').value,
+    position: $('input[name="position"]:checked').value };
+}
+
+function setSaveStatus(message, error = false, saving = false) {
+  $('.document-state').classList.toggle('saving', saving);
+  $('.document-state').classList.toggle('error', error);
+  $('#saveState').textContent = message;
+  $('#mobileSaveWarning').textContent = message;
+  $('#mobileSaveWarning').hidden = !error;
+}
+
+function persistCurrent() {
   clearTimeout(state.saveTimer);
-  state.saveTimer = setTimeout(() => {
-    localStorage.setItem('moli-current', state.markdown);
-    localStorage.setItem('moli-theme', state.theme);
-    localStorage.setItem('moli-author', state.author);
-    $('.document-state').classList.remove('saving');
-    $('#saveState').textContent = '所有更改已保存';
-  }, 450);
+  const result = localStore.saveDocument(documentSnapshot(), { preserveCurrent: preserveCurrentOnSave });
+  if (result.ok) {
+    preserveCurrentOnSave = false;
+    lastSaveError = '';
+    setSaveStatus('所有更改已保存');
+  } else {
+    setSaveStatus(result.error, true);
+    if (lastSaveError !== result.error) toast(result.error, 'error');
+    lastSaveError = result.error;
+  }
+  return result;
+}
+
+function markSaving() {
+  setSaveStatus('正在保存…', false, true);
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(persistCurrent, 450);
+}
+
+function applyDocument(document) {
+  const importedHtml = document.importedHtml
+    ? sanitizeImportedHtml(document.importedHtml, document.importedMeta?.sourceUrl) : '';
+  Object.assign(state, document, { importedHtml });
+  markdownInput.value = state.markdown;
+  authorInput.value = state.author;
+  digestInput.value = state.digest;
+  $('#insertContent').value = state.insertContent;
+  $('#repostUrl').value = state.importedMeta?.sourceUrl || '';
+  $$('input[name="position"]').forEach(input => { input.checked = input.value === state.position; });
+  $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
+  $$('#rhythmControl button').forEach(button => button.classList.toggle('active', button.dataset.rhythm === state.rhythm));
+  $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
+  $('#fontSizeInput').value = state.fontSize;
+  $('#fontSizeValue').textContent = `${state.fontSize} px`;
+  $('#contentWidthInput').value = state.contentWidth;
+  $('#contentWidthValue').textContent = `${state.contentWidth}%`;
+  switchMode(state.mode);
 }
 
 function toast(message, type = '') {
@@ -285,7 +320,7 @@ async function importWechatArticle() {
     if (result.author) { state.author = result.author; authorInput.value = result.author; }
     if (result.digest) { state.digest = result.digest; digestInput.value = result.digest; }
     $('#importStatus').textContent = `已读取《${result.title}》，可在右侧预览并调整。`;
-    render();
+    render(); markSaving();
   } catch (error) {
     $('#importStatus').textContent = error.message || '读取失败，请确认链接可公开访问。';
   } finally {
@@ -350,20 +385,34 @@ async function publishToWechat(event) {
 }
 
 function saveLocalDraft() {
-  const drafts = JSON.parse(localStorage.getItem('moli-drafts') || '[]');
-  const item = { id: Date.now(), title: articleTitle.textContent, markdown: state.markdown, theme: state.theme, author: state.author, savedAt: new Date().toISOString() };
-  localStorage.setItem('moli-drafts', JSON.stringify([item, ...drafts].slice(0, 20)));
-  toast('已保存到本地草稿');
+  const current = persistCurrent();
+  const result = localStore.saveDraft(documentSnapshot(), articleTitle.textContent);
+  if (!result.ok) { toast(result.error, 'error'); return; }
+  if (!current.ok) { toast('草稿快照已保存；自动保存失败，请保留页面并备份', 'error'); return; }
+  toast(result.recovered ? '已保存本地草稿，异常原始数据已另存备份' : '已保存到本地草稿');
 }
 
 function showDrafts() {
-  const drafts = JSON.parse(localStorage.getItem('moli-drafts') || '[]');
-  $('#draftList').innerHTML = drafts.length ? drafts.map(draft => `
+  const { drafts, issue } = localStore.readDrafts();
+  const warning = issue ? `<p class="notice">${escapeHtml(issue)}</p>` : '';
+  $('#draftList').innerHTML = warning + (drafts.length ? drafts.map(draft => `
     <div class="draft-item">
-      <div><b>${escapeHtml(draft.title)}</b><small>${new Date(draft.savedAt).toLocaleString('zh-CN')}</small></div>
-      <button type="button" data-draft-id="${draft.id}">恢复</button>
-    </div>`).join('') : '<div class="empty-drafts">还没有本地草稿。在编辑时按 ⌘S 保存一份。</div>';
+      <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
+      <button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button>
+    </div>`).join('') : '<div class="empty-drafts">还没有可读取的本地草稿。在编辑时按 ⌘S 保存一份。</div>');
   $('#draftsModal').showModal();
+}
+
+function exportLocalData() {
+  const result = localStore.exportData();
+  if (!result.ok) { toast(result.error, 'error'); return; }
+  const url = URL.createObjectURL(new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `墨流本地备份-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已导出浏览器中保存的本地数据；未保存的内容请另行复制备份');
 }
 
 markdownInput.value = state.markdown;
@@ -373,7 +422,7 @@ $('#articleDate').textContent = new Intl.DateTimeFormat('zh-CN', { year: 'numeri
 markdownInput.addEventListener('input', event => { state.markdown = event.target.value; render(); markSaving(); });
 authorInput.addEventListener('input', event => { state.author = event.target.value; render(); markSaving(); });
 digestInput.addEventListener('input', event => { state.digest = event.target.value; markSaving(); });
-$$('.mode-tab').forEach(tab => tab.addEventListener('click', () => switchMode(tab.dataset.mode)));
+$$('.mode-tab').forEach(tab => tab.addEventListener('click', () => { switchMode(tab.dataset.mode); markSaving(); }));
 $('#fileInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
@@ -384,8 +433,8 @@ $('#fileInput').addEventListener('change', async event => {
 $('#sampleButton').addEventListener('click', () => { state.markdown = SAMPLE; markdownInput.value = SAMPLE; render(); markSaving(); });
 $('#clearButton').addEventListener('click', () => { state.markdown = ''; markdownInput.value = ''; render(); markSaving(); });
 $('#importButton').addEventListener('click', importWechatArticle);
-$('#insertContent').addEventListener('input', render);
-$$('input[name="position"]').forEach(input => input.addEventListener('change', render));
+$('#insertContent').addEventListener('input', () => { render(); markSaving(); });
+$$('input[name="position"]').forEach(input => input.addEventListener('change', () => { render(); markSaving(); }));
 $$('.theme-card').forEach(card => card.addEventListener('click', () => {
   state.theme = card.dataset.theme;
   $$('.theme-card').forEach(item => item.classList.toggle('selected', item === card));
@@ -396,10 +445,10 @@ $$('#rhythmControl button').forEach(button => button.addEventListener('click', (
   state.rhythm = button.dataset.rhythm;
   $$('#rhythmControl button').forEach(item => item.classList.toggle('active', item === button));
   $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
-  render();
+  render(); markSaving();
 }));
-$('#fontSizeInput').addEventListener('input', event => { state.fontSize = Number(event.target.value); $('#fontSizeValue').textContent = `${state.fontSize} px`; render(); });
-$('#contentWidthInput').addEventListener('input', event => { state.contentWidth = Number(event.target.value); $('#contentWidthValue').textContent = `${state.contentWidth}%`; render(); });
+$('#fontSizeInput').addEventListener('input', event => { state.fontSize = Number(event.target.value); $('#fontSizeValue').textContent = `${state.fontSize} px`; render(); markSaving(); });
+$('#contentWidthInput').addEventListener('input', event => { state.contentWidth = Number(event.target.value); $('#contentWidthValue').textContent = `${state.contentWidth}%`; render(); markSaving(); });
 $$('.device-switch button').forEach(button => button.addEventListener('click', () => {
   $$('.device-switch button').forEach(item => item.classList.toggle('active', item === button));
   articlePreview.classList.toggle('wide', button.dataset.width === 'wide');
@@ -418,17 +467,23 @@ $('#publishForm').addEventListener('submit', publishToWechat);
 $('#settingsButton').addEventListener('click', () => $('#settingsModal').showModal());
 $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
+$('#exportLocalButton').addEventListener('click', exportLocalData);
 $('#helpButton').addEventListener('click', () => toast('导入或粘贴内容 → 选择风格 → 复制到公众号，或连接接口保存草稿'));
 $$('[data-close-modal]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 $('#draftList').addEventListener('click', event => {
   const button = event.target.closest('[data-draft-id]');
   if (!button) return;
-  const drafts = JSON.parse(localStorage.getItem('moli-drafts') || '[]');
-  const draft = drafts.find(item => item.id === Number(button.dataset.draftId));
+  const { drafts } = localStore.readDrafts();
+  const draft = drafts.find(item => item.id === button.dataset.draftId);
   if (!draft) return;
-  Object.assign(state, { markdown: draft.markdown, theme: draft.theme, author: draft.author });
-  markdownInput.value = state.markdown; authorInput.value = state.author;
-  switchMode('write'); render(); $('#draftsModal').close(); toast('已恢复草稿');
+  try {
+    applyDocument(draft.document);
+    const saved = persistCurrent();
+    $('#draftsModal').close();
+    toast(saved.ok ? '已恢复草稿' : '草稿已恢复到本页；自动保存失败，请复制备份', saved.ok ? '' : 'error');
+  } catch {
+    toast('这份草稿正文暂时无法恢复，原数据已保留，请导出备份', 'error');
+  }
 });
 document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveLocalDraft(); }
@@ -437,4 +492,14 @@ document.addEventListener('click', event => {
   if (window.innerWidth <= 1180 && event.target.closest('.preview-header')) $('.style-panel').classList.toggle('open');
 });
 
-render();
+let startupIssue = restoredDocument.issue;
+try {
+  applyDocument(state);
+} catch {
+  preserveCurrentOnSave = true;
+  Object.assign(state, { mode: 'write', importedHtml: '', importedMeta: null });
+  applyDocument(state);
+  startupIssue = '已存转载正文暂时无法恢复，原始数据已保留；请导出备份';
+}
+if (startupIssue) { setSaveStatus(startupIssue, true); toast(startupIssue, 'error'); }
+else setSaveStatus(restoredDocument.found ? '已恢复本地内容' : '尚未保存');

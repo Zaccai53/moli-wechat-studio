@@ -1,12 +1,12 @@
 {
   "name": "moli-wechat-studio",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "private": true,
   "description": "微信公众号排版、转载与发布工作台",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/app.js && node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/panel.js && node --check tests/pending-repost-fixture.js && node --check tests/pending-repost-browser-test.cjs && node --test tests/*.test.js",
-    "test:e2e": "node tests/extension-browser-test.cjs && node tests/panel-settings-test.cjs && node tests/pending-repost-browser-test.cjs"
+    "check": "node --check server.js && node --check public/app.js && node --check public/local-store.js && node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/panel.js && node --check tests/pending-repost-fixture.js && node --check tests/pending-repost-browser-test.cjs && node --check tests/local-storage-fixture.js && node --check tests/local-storage-browser-test.cjs && node --test tests/*.test.js",
+    "test:e2e": "node tests/extension-browser-test.cjs && node tests/panel-settings-test.cjs && node tests/pending-repost-browser-test.cjs && node tests/local-storage-browser-test.cjs"
   },
   "engines": {
     "node": ">=18"
