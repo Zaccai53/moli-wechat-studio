@@ -387,9 +387,9 @@
     return editableMatchesText(element, text);
   }
 
-  async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试') {
+  async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试', verifyStructure = () => true) {
     pasteIntoEditable(element, html, text);
-    if (await waitForEditableText(element, text)) return;
+    if (await waitForEditableText(element, text) && verifyStructure(element)) return;
 
     // Some WeChat editor states cancel the synthetic paste event without
     // applying its clipboard data. Retry at the editor root, then verify the
@@ -397,14 +397,28 @@
     element.focus();
     selectContents(element, 'replace');
     element.ownerDocument.execCommand('insertHTML', false, html);
-    if (!editableMatchesText(element, text)) element.innerHTML = html;
+    if (!editableMatchesText(element, text) || !verifyStructure(element)) element.innerHTML = html;
     element.dispatchEvent(new InputEvent('input', {
       bubbles: true, composed: true, inputType: 'insertFromPaste', data: text
     }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
-    if (!await waitForEditableText(element, text)) {
+    if (!await waitForEditableText(element, text) || !verifyStructure(element)) {
       throw new Error(failureMessage);
     }
+  }
+
+  function markdownCodeVerifier(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const expected = [...template.content.querySelectorAll('pre')].map(node => node.textContent);
+    return element => {
+      const actual = [...element.querySelectorAll('pre')];
+      // Chrome may keep the old first PRE as the insertion context when
+      // replacing an article. Equal plain text alone misses nested code and
+      // paragraphs absorbed into that code block on a second application.
+      return actual.length === expected.length
+        && actual.every((node, index) => node.textContent === expected[index]);
+    };
   }
 
   function setNativeValue(element, value) {
@@ -544,7 +558,8 @@
       author: payload.author,
       digest: payload.digest
     });
-    await replaceEditableVerified(findBodyEditor(), html, plainTextFromHtml(html));
+    await replaceEditableVerified(findBodyEditor(), html, plainTextFromHtml(html),
+      '排版内容未能完整写入公众号编辑器，请检查稿件后重试', markdownCodeVerifier(html));
     return { message: '排版内容已写入公众号编辑器', warnings: imageWarnings(html) };
   }
 

@@ -161,6 +161,45 @@ let browser;
   assert.match(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), /小标题/);
   assert.match(await page.locator('#ueditor_0 .ProseMirror').innerHTML(), /重点/);
 
+  // A second insertHTML into a code-first article can absorb the whole
+  // replacement inside the previous PRE even when plain text still matches.
+  const codeFirst = '```sh\n# 只是代码注释\n```\n\n# 文档标题\n\n````md\n```js\nconst x = "**literal**";\n```\n````\n\n# 附录\n\n7. 条目\n   - 子项';
+  for (const theme of ['clear', 'zen', 'pulse', 'clear']) {
+    await request('APPLY_MARKDOWN', { markdown: codeFirst, options: { theme } });
+    const blocks = await page.evaluate(() => {
+      const root = document.querySelector('#ueditor_0 .ProseMirror');
+      return {
+        title: document.getElementById('title').value,
+        codes: [...root.querySelectorAll('pre')].map(node => node.textContent),
+        absorbed: root.querySelectorAll('pre pre, pre h1, pre ol').length,
+        appendix: root.querySelector('h1')?.textContent,
+        start: root.querySelector('ol')?.getAttribute('start'),
+        nested: root.querySelectorAll('ol ul').length
+      };
+    });
+    assert.equal(blocks.title, '文档标题');
+    assert.deepEqual(blocks.codes, ['# 只是代码注释\n', '```js\nconst x = "**literal**";\n```\n']);
+    assert.equal(blocks.absorbed, 0);
+    assert.equal(blocks.appendix, '附录');
+    assert.equal(blocks.start, '7');
+    assert.equal(blocks.nested, 1);
+  }
+
+  await page.locator('#ueditor_0 .ProseMirror').evaluate(element => {
+    window.stripFixtureCode = () => {
+      for (const node of element.querySelectorAll('pre')) node.replaceWith(document.createTextNode(node.textContent));
+    };
+    element.addEventListener('input', window.stripFixtureCode);
+  });
+  try {
+    await assert.rejects(request('APPLY_MARKDOWN', { markdown: codeFirst }), /未能完整写入/);
+  } finally {
+    await page.locator('#ueditor_0 .ProseMirror').evaluate(element => {
+      element.removeEventListener('input', window.stripFixtureCode);
+      delete window.stripFixtureCode;
+    });
+  }
+
   await page.locator('#ueditor_0 .ProseMirror').evaluate(element => {
     element.innerHTML = '<p>粘贴前正文</p>';
     element.addEventListener('paste', event => event.preventDefault(), { once: true });

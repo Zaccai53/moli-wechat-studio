@@ -56,90 +56,8 @@ function escapeHtml(value = '') {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
-function inlineMarkdown(text) {
-  return MoliInlineMarkdown.renderEscaped(text, { allowDataImages: false });
-}
-
 function parseMarkdown(source) {
-  const lines = escapeHtml(source.replace(/\r\n/g, '\n')).split('\n');
-  const html = [];
-  let paragraph = [];
-  let listType = '';
-  let inCode = false;
-  let code = [];
-  let quote = [];
-
-  const flushParagraph = () => {
-    if (paragraph.length) html.push(`<p>${inlineMarkdown(paragraph.join('\n'))}</p>`);
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (listType) html.push(`</${listType}>`);
-    listType = '';
-  };
-  const flushQuote = () => {
-    if (quote.length) html.push(`<blockquote><p>${inlineMarkdown(quote.join('\n'))}</p></blockquote>`);
-    quote = [];
-  };
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (/^```/.test(line.trim())) {
-      flushParagraph(); flushList(); flushQuote();
-      if (inCode) {
-        html.push(`<pre><code>${code.join('\n')}</code></pre>`);
-        code = [];
-      }
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) { code.push(line); continue; }
-    if (/^\s*&gt;\s?/.test(line)) {
-      flushParagraph(); flushList();
-      quote.push(line.replace(/^\s*&gt;\s?/, ''));
-      continue;
-    }
-    flushQuote();
-    const tableDivider = index + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[index + 1]);
-    if (line.includes('|') && tableDivider) {
-      flushParagraph(); flushList();
-      const headers = line.replace(/^\||\|$/g, '').split('|').map(v => v.trim());
-      index += 1;
-      const rows = [];
-      while (index + 1 < lines.length && lines[index + 1].includes('|') && lines[index + 1].trim()) {
-        index += 1;
-        rows.push(lines[index].replace(/^\||\|$/g, '').split('|').map(v => v.trim()));
-      }
-      html.push(`<table><thead><tr>${headers.map(v => `<th>${inlineMarkdown(v)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(v => `<td>${inlineMarkdown(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
-      continue;
-    }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      flushParagraph(); flushList();
-      const level = heading[1].length;
-      html.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
-      continue;
-    }
-    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-      flushParagraph(); flushList(); html.push('<hr>'); continue;
-    }
-    const unordered = line.match(/^\s*[-+*]\s+(.+)$/);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-    if (unordered || ordered) {
-      flushParagraph();
-      const nextType = unordered ? 'ul' : 'ol';
-      if (listType && listType !== nextType) flushList();
-      if (!listType) { listType = nextType; html.push(`<${listType}>`); }
-      html.push(`<li>${inlineMarkdown((unordered || ordered)[1])}</li>`);
-      continue;
-    }
-    flushList();
-    if (!line.trim()) { flushParagraph(); continue; }
-    paragraph.push(line.trim());
-  }
-  flushParagraph(); flushList(); flushQuote();
-  if (inCode && code.length) html.push(`<pre><code>${code.join('\n')}</code></pre>`);
-  return html.join('');
+  return MoliInlineMarkdown.renderDocument(source, { allowDataImages: false });
 }
 
 function sanitizeImportedHtml(html, sourceUrl) {
@@ -147,8 +65,7 @@ function sanitizeImportedHtml(html, sourceUrl) {
 }
 
 function getTitleFromMarkdown(markdown) {
-  const match = markdown.match(/^#\s+(.+)$/m);
-  return match ? match[1].replace(/[*_`]/g, '') : '未命名文章';
+  return MoliInlineMarkdown.documentTitle(markdown) || '未命名文章';
 }
 
 function createInsertNote() {
