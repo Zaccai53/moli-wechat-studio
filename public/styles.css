@@ -277,7 +277,7 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
   body { overflow: auto; }
   .app-shell { min-height: 100vh; height: auto; display: block; }
   .topbar { position: sticky; top: 0; height: 62px; grid-template-columns: 1fr auto; padding: 0 12px; }
-  .brand small, .document-state, .top-actions .icon-button, .top-actions .button-ghost { display: none; }
+  .brand small, .document-state, .top-actions .icon-button:not(#draftListButton), .top-actions .button-ghost { display: none; }
   .mobile-save-warning:not([hidden]) { display: block; position: fixed; z-index: 19; left: 16px; right: 16px; bottom: 16px; padding: 10px 12px; color: #a6423c; background: #fff3f1; border-radius: 8px; font-size: 12px; }
   .top-actions .button { padding: 0 12px; }
   .side-rail { display: none; }
