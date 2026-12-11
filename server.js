@@ -57,6 +57,8 @@ async function fetchAllowedImport(initialUrl) {
         signal: controller.signal
       });
       if (response.status >= 300 && response.status < 400) {
+        // Manual redirects leave a live body; release it before the next hop.
+        await response.body?.cancel();
         if (redirectCount === 5) {
           const error = new Error('原文跳转次数过多，已停止读取');
           error.status = 502;
@@ -96,6 +98,8 @@ async function fetchAllowedImport(initialUrl) {
     throw error;
   } finally {
     clearTimeout(timeout);
+    // Also close unread bodies when URL validation or text consumption fails.
+    controller.abort();
   }
 }
 
