@@ -263,6 +263,34 @@ async function callWechat(apiPath, payload) {
   return result;
 }
 
+function hasUnpairedSurrogate(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      const next = value.charCodeAt(++index);
+      if (!(next >= 0xDC00 && next <= 0xDFFF)) return true;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) return true;
+  }
+  return false;
+}
+
+function articleInputError(article) {
+  const required = ['title', 'content', 'thumbMediaId'];
+  const missing = required.filter(key => !article[key] || (typeof article[key] === 'string' && !article[key].trim()));
+  if (missing.length) return `缺少必填项：${missing.join(', ')}`;
+  const textFields = [...required, 'author', 'digest', 'sourceUrl'];
+  const wrongText = textFields.filter(key => article[key] != null && typeof article[key] !== 'string');
+  if (wrongText.length) return `以下字段必须是文本：${wrongText.join(', ')}`;
+  const wrongFlags = ['openComment', 'fansOnlyComment'].filter(key => {
+    const value = article[key];
+    return value != null && typeof value !== 'boolean' && value !== 0 && value !== 1;
+  });
+  if (wrongFlags.length) return `以下字段须为 true／false（兼容数字 0／1）：${wrongFlags.join(', ')}`;
+  const incompleteText = textFields.filter(key => typeof article[key] === 'string' && hasUnpairedSurrogate(article[key]));
+  if (incompleteText.length) return `以下字段含有不完整字符：${incompleteText.join(', ')}`;
+  return '';
+}
+
 async function handleApi(req, res, pathname) {
   if (pathname === '/api/health' && req.method === 'GET') {
     return sendJson(res, 200, {
@@ -286,9 +314,8 @@ async function handleApi(req, res, pathname) {
 
   if (pathname === '/api/wechat/draft' && req.method === 'POST') {
     const article = await readBody(req);
-    const required = ['title', 'content', 'thumbMediaId'];
-    const missing = required.filter(key => !article[key]);
-    if (missing.length) return sendJson(res, 400, { error: `缺少必填项：${missing.join(', ')}` });
+    const inputError = articleInputError(article);
+    if (inputError) return sendJson(res, 400, { error: inputError });
     const result = await callWechat('draft/add', {
       articles: [{
         article_type: 'news',
@@ -307,7 +334,9 @@ async function handleApi(req, res, pathname) {
 
   if (pathname === '/api/wechat/publish' && req.method === 'POST') {
     const { mediaId } = await readBody(req);
-    if (!mediaId) return sendJson(res, 400, { error: '缺少草稿 mediaId' });
+    if (!mediaId || (typeof mediaId === 'string' && !mediaId.trim())) return sendJson(res, 400, { error: '缺少草稿 mediaId' });
+    if (typeof mediaId !== 'string') return sendJson(res, 400, { error: '草稿 mediaId 必须是文本' });
+    if (hasUnpairedSurrogate(mediaId)) return sendJson(res, 400, { error: '草稿 mediaId 含有不完整字符' });
     const result = await callWechat('freepublish/submit', { media_id: mediaId });
     return sendJson(res, 200, result);
   }
