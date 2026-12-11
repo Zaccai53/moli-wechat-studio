@@ -32,11 +32,23 @@ const SAMPLE = `# AI 不会替代你，但会重新定义“会工作”
 
 愿每一次发布，都配得上你投入的注意力。`;
 
-const localStore = MoliLocalStore.create(() => window.localStorage, {
+const localStore = MoliLocalStore.createShared(() => window.localStorage, {
   markdown: SAMPLE, theme: 'clear', author: '墨流编辑台'
 });
-const restoredDocument = localStore.readDocument();
-const state = { ...restoredDocument.document, saveTimer: null };
+const state = { ...MoliLocalStore.normalizeDocument({ version: 1, mode: 'write', markdown: SAMPLE,
+  theme: 'clear', author: '墨流编辑台' }), saveTimer: null };
+let baseDocument = MoliLocalStore.normalizeDocument(state);
+let baseRevision = null;
+let saveInFlight = null;
+let saveConflict = null;
+let replaceCurrentAll = false;
+let editorReady = false;
+let draftsSession = 0;
+let restoringDraft = false;
+let conflictActionInFlight = false;
+const editCounts = { mode: 0, theme: 0, rhythm: 0, fontSize: 0, contentWidth: 0 };
+let acknowledgedEdits = { ...editCounts };
+const changedEditGroups = (since = acknowledgedEdits) => Object.keys(editCounts).filter(key => editCounts[key] !== since[key]);
 let preserveCurrentOnSave = false;
 let lastSaveError = '';
 let contentRevision = 0;
@@ -127,38 +139,95 @@ function setSaveStatus(message, error = false, saving = false) {
   $('#mobileSaveWarning').hidden = !error;
 }
 
-function persistCurrent() {
+function showSaveConflict(result) {
+  saveConflict = result;
   clearTimeout(state.saveTimer);
-  const result = localStore.saveDocument(documentSnapshot(), { preserveCurrent: preserveCurrentOnSave });
-  if (result.ok) {
-    preserveCurrentOnSave = false;
-    lastSaveError = '';
-    setSaveStatus('所有更改已保存');
-  } else {
-    setSaveStatus(result.error, true);
-    if (lastSaveError !== result.error) toast(result.error, 'error');
-    lastSaveError = result.error;
-  }
-  return result;
+  $('#saveConflict').hidden = false;
+  $('#savedConflictSummary').textContent = result.found
+    ? `已保存版本：${result.document.importedMeta?.title || getTitleFromMarkdown(result.document.markdown)}`
+    : '已保存的记录已更改或移除。';
+  setSaveStatus(result.error, true);
 }
 
-function markSaving() {
+function clearSaveConflict() {
+  saveConflict = null;
+  $('#saveConflict').hidden = true;
+}
+
+async function persistCurrent(options = {}) {
+  clearTimeout(state.saveTimer);
+  if (!editorReady) return { ok: false, error: '正在读取本地内容，请稍候' };
+  if (saveInFlight) {
+    const previous = await saveInFlight;
+    if (saveConflict || !previous.ok) return previous;
+    if (!changedEditGroups().length && JSON.stringify(MoliLocalStore.normalizeDocument(documentSnapshot())) === JSON.stringify(baseDocument)) return previous;
+    return persistCurrent(options);
+  }
+  if (saveConflict && !Object.hasOwn(options, 'overrideRevision')) return saveConflict;
+  const snapshot = MoliLocalStore.normalizeDocument(documentSnapshot());
+  const editsAtStart = { ...editCounts }, changedGroups = changedEditGroups();
+  let followUp = false;
+  saveInFlight = (async () => {
+    const result = await localStore.saveDocument(snapshot, { baseDocument, baseRevision,
+      preserveCurrent: preserveCurrentOnSave, replaceAll: replaceCurrentAll, changedGroups, ...options });
+    if (result.ok) {
+      const current = MoliLocalStore.normalizeDocument(documentSnapshot());
+      const rebased = MoliLocalStore.mergeDocuments(snapshot, current, result.document, { changedGroups: changedEditGroups(editsAtStart) });
+      baseDocument = result.document; baseRevision = result.revision;
+      acknowledgedEdits = editsAtStart;
+      preserveCurrentOnSave = false; replaceCurrentAll = false; lastSaveError = '';
+      // Keep input typed during the transaction, while applying independent
+      // remote changes. A newly conflicting body still requires a decision.
+      if (JSON.stringify(current) !== JSON.stringify(rebased.document)) {
+        try { applyDocument(rebased.document, { invalidate: false }); }
+        catch {
+          preserveCurrentOnSave = true;
+          const conflict = { ...result, ok: false, conflict: true, found: true,
+            error: '已保存的转载正文暂时无法载入，本页输入已保留；请导出备份后选择' };
+          showSaveConflict(conflict); return conflict;
+        }
+      }
+      if (!rebased.ok) {
+        const conflict = { ...result, ok: false, conflict: true, found: true,
+          error: '保存期间文章有新修改，本页输入已保留；请选择如何保存' };
+        showSaveConflict(conflict); return conflict;
+      }
+      clearSaveConflict();
+      followUp = changedEditGroups().length > 0 || JSON.stringify(rebased.document) !== JSON.stringify(baseDocument);
+      setSaveStatus(followUp ? '正在保存…' : '所有更改已保存', false, followUp);
+    } else if (result.conflict) showSaveConflict(result);
+    else {
+      setSaveStatus(result.error, true);
+      if (lastSaveError !== result.error) toast(result.error, 'error');
+      lastSaveError = result.error;
+    }
+    return result;
+  })();
+  try { return await saveInFlight; }
+  finally {
+    saveInFlight = null;
+    if (followUp && !saveConflict) state.saveTimer = setTimeout(persistCurrent, 450);
+  }
+}
+
+function markSaving(groups = ['mode']) {
   contentRevision += 1;
+  for (const group of groups) editCounts[group] += 1;
+  if (!editorReady || saveConflict) return;
   setSaveStatus('正在保存…', false, true);
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(persistCurrent, 450);
 }
 
-function applyDocument(document) {
-  contentRevision += 1;
+function applyDocument(document, { invalidate = true } = {}) {
   const importedHtml = document.importedHtml
     ? sanitizeImportedHtml(document.importedHtml, document.importedMeta?.sourceUrl) : '';
+  if (invalidate || JSON.stringify(MoliLocalStore.normalizeDocument(documentSnapshot())) !== JSON.stringify(document)) contentRevision += 1;
   Object.assign(state, document, { importedHtml });
-  markdownInput.value = state.markdown;
-  authorInput.value = state.author;
-  digestInput.value = state.digest;
-  $('#insertContent').value = state.insertContent;
-  $('#repostUrl').value = state.importedMeta?.sourceUrl || '';
+  for (const [element, value] of [[markdownInput, state.markdown], [authorInput, state.author], [digestInput, state.digest],
+    [$('#insertContent'), state.insertContent], [$('#repostUrl'), state.importedMeta?.sourceUrl || '']]) {
+    if (element.value !== value) element.value = value;
+  }
   $$('input[name="position"]').forEach(input => { input.checked = input.value === state.position; });
   $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
   $$('#rhythmControl button').forEach(button => button.classList.toggle('active', button.dataset.rhythm === state.rhythm));
@@ -353,35 +422,69 @@ async function publishToWechat(event) {
   }
 }
 
-function saveLocalDraft() {
-  const current = persistCurrent();
-  const result = localStore.saveDraft(documentSnapshot(), articleTitle.textContent);
+async function saveLocalDraft() {
+  if (!editorReady) return;
+  const snapshot = documentSnapshot(), title = articleTitle.textContent;
+  const current = await persistCurrent();
+  const result = await localStore.saveDraft(snapshot, title);
   if (!result.ok) { toast(result.error, 'error'); return; }
+  if (current.conflict) { toast('草稿快照已保存；文章冲突仍待选择'); return; }
   if (!current.ok) { toast('草稿快照已保存；自动保存失败，请保留页面并备份', 'error'); return; }
   toast(result.recovered ? '已保存本地草稿，异常原始数据已另存备份' : '已保存到本地草稿');
 }
 
-function showDrafts() {
-  const { drafts, issue } = localStore.readDrafts();
+async function showDrafts() {
+  const session = ++draftsSession;
+  $('#draftList').textContent = '正在读取本地草稿…';
+  if (!$('#draftsModal').open) $('#draftsModal').showModal();
+  const { drafts, issue } = await localStore.readDrafts();
+  if (session !== draftsSession || !$('#draftsModal').open) return;
   const warning = issue ? `<p class="notice">${escapeHtml(issue)}</p>` : '';
   $('#draftList').innerHTML = warning + (drafts.length ? drafts.map(draft => `
     <div class="draft-item">
       <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
       <button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button>
     </div>`).join('') : '<div class="empty-drafts">还没有可读取的本地草稿。在编辑时按 ⌘S 保存一份。</div>');
-  $('#draftsModal').showModal();
 }
 
-function exportLocalData() {
-  const result = localStore.exportData();
+async function exportLocalData() {
+  const currentPage = MoliLocalStore.normalizeDocument(documentSnapshot());
+  const result = await localStore.exportData();
   if (!result.ok) { toast(result.error, 'error'); return; }
-  const url = URL.createObjectURL(new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ ...result.data, currentPage }, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = `墨流本地备份-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('已导出浏览器中保存的本地数据；未保存的内容请另行复制备份');
+  toast('已导出本地记录及点击导出时的本页内容；之后的新修改需重新导出');
+}
+
+async function loadSavedDocument() {
+  const revision = contentRevision;
+  const snapshot = documentSnapshot(), title = articleTitle.textContent;
+  const backup = await localStore.saveDraft(snapshot, title);
+  if (!backup.ok) { toast(backup.error, 'error'); return; }
+  const saved = await localStore.readDocument();
+  if (revision !== contentRevision) { toast('读取期间本页有新修改，内容已保留；请重新选择', 'error'); return; }
+  if (saved.issue || !saved.found) { toast(saved.issue || '没有可载入的已保存文章', 'error'); return; }
+  try { applyDocument(saved.document); }
+  catch { toast('已保存正文暂时无法恢复，原数据已保留；请导出备份', 'error'); return; }
+  clearTimeout(state.saveTimer);
+  baseDocument = saved.document; baseRevision = saved.revision;
+  acknowledgedEdits = { ...editCounts };
+  preserveCurrentOnSave = false; replaceCurrentAll = false;
+  clearSaveConflict(); setSaveStatus('已载入保存的文章');
+  toast('本页内容已另存草稿，已载入保存的文章');
+}
+
+async function resolveSaveConflict(action) {
+  if (conflictActionInFlight) return;
+  conflictActionInFlight = true;
+  const buttons = $$('#saveConflict button');
+  buttons.forEach(button => { button.disabled = true; });
+  try { await action(); }
+  finally { conflictActionInFlight = false; buttons.forEach(button => { button.disabled = false; }); }
 }
 
 markdownInput.value = state.markdown;
@@ -419,17 +522,17 @@ $$('input[name="position"]').forEach(input => input.addEventListener('change', (
 $$('.theme-card').forEach(card => card.addEventListener('click', () => {
   state.theme = card.dataset.theme;
   $$('.theme-card').forEach(item => item.classList.toggle('selected', item === card));
-  render(); markSaving();
+  render(); markSaving(['theme']);
 }));
 $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
 $$('#rhythmControl button').forEach(button => button.addEventListener('click', () => {
   state.rhythm = button.dataset.rhythm;
   $$('#rhythmControl button').forEach(item => item.classList.toggle('active', item === button));
   $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
-  render(); markSaving();
+  render(); markSaving(['rhythm']);
 }));
-$('#fontSizeInput').addEventListener('input', event => { state.fontSize = Number(event.target.value); $('#fontSizeValue').textContent = `${state.fontSize} px`; render(); markSaving(); });
-$('#contentWidthInput').addEventListener('input', event => { state.contentWidth = Number(event.target.value); $('#contentWidthValue').textContent = `${state.contentWidth}%`; render(); markSaving(); });
+$('#fontSizeInput').addEventListener('input', event => { state.fontSize = Number(event.target.value); $('#fontSizeValue').textContent = `${state.fontSize} px`; render(); markSaving(['fontSize']); });
+$('#contentWidthInput').addEventListener('input', event => { state.contentWidth = Number(event.target.value); $('#contentWidthValue').textContent = `${state.contentWidth}%`; render(); markSaving(['contentWidth']); });
 $$('.device-switch button').forEach(button => button.addEventListener('click', () => {
   $$('.device-switch button').forEach(item => item.classList.toggle('active', item === button));
   articlePreview.classList.toggle('wide', button.dataset.width === 'wide');
@@ -440,7 +543,7 @@ $('#resetStyleButton').addEventListener('click', () => {
   $('#fontSizeValue').textContent = '16 px'; $('#contentWidthValue').textContent = '100%';
   $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === 'clear'));
   $$('#rhythmControl button').forEach(button => button.classList.toggle('active', button.dataset.rhythm === 'relaxed'));
-  $('#rhythmValue').textContent = '舒展'; render(); markSaving();
+  $('#rhythmValue').textContent = '舒展'; render(); markSaving(['theme', 'rhythm', 'fontSize', 'contentWidth']);
 });
 $('#copyButton').addEventListener('click', copyRichText);
 $('#publishButton').addEventListener('click', () => { $('#publishModal').showModal(); checkConnection(); });
@@ -449,6 +552,13 @@ $('#settingsButton').addEventListener('click', () => $('#settingsModal').showMod
 $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
 $('#exportLocalButton').addEventListener('click', exportLocalData);
+$('#loadSavedDocument').addEventListener('click', () => resolveSaveConflict(loadSavedDocument));
+$('#saveConflictDraft').addEventListener('click', () => resolveSaveConflict(saveLocalDraft));
+$('#keepPageChanges').addEventListener('click', () => resolveSaveConflict(async () => {
+  if (!saveConflict) return;
+  const result = await persistCurrent({ overrideRevision: saveConflict.revision });
+  if (result.ok) toast('已保存本页修改；替换前的已保存版本已保留在草稿箱');
+}));
 $('#helpButton').addEventListener('click', () => toast('导入或粘贴内容 → 选择风格 → 复制到公众号，或连接接口保存草稿'));
 $$('[data-close-modal]').forEach(button => button.addEventListener('click', () => {
   const dialog = button.closest('dialog');
@@ -459,19 +569,30 @@ $('#publishModal').addEventListener('cancel', cancelPublishOperation);
 $('#publishModal').addEventListener('close', () => {
   if (!$('#publishModal').open) cancelPublishOperation();
 });
-$('#draftList').addEventListener('click', event => {
+$('#draftsModal').addEventListener('close', () => { if (!$('#draftsModal').open) draftsSession += 1; });
+$('#draftList').addEventListener('click', async event => {
   const button = event.target.closest('[data-draft-id]');
-  if (!button) return;
-  const { drafts } = localStore.readDrafts();
-  const draft = drafts.find(item => item.id === button.dataset.draftId);
-  if (!draft) return;
+  if (!button || restoringDraft) return;
+  const revision = contentRevision, session = draftsSession, id = button.dataset.draftId;
+  restoringDraft = true; button.disabled = true;
   try {
+    if (saveInFlight) await saveInFlight;
+    const { drafts, unreadable, issue } = await localStore.readDrafts();
+    if (session !== draftsSession || !$('#draftsModal').open) return;
+    if (revision !== contentRevision) { toast('文章已修改，本次草稿未覆盖；请重新选择', 'error'); return; }
+    const draft = drafts.find(item => item.id === id);
+    if (!draft || unreadable) { toast(issue || '这份草稿已更改，请重新打开草稿箱', 'error'); return; }
     applyDocument(draft.document);
-    const saved = persistCurrent();
+    replaceCurrentAll = true;
+    clearSaveConflict();
     $('#draftsModal').close();
-    toast(saved.ok ? '已恢复草稿' : '草稿已恢复到本页；自动保存失败，请复制备份', saved.ok ? '' : 'error');
+    const saved = await persistCurrent();
+    toast(saved.ok ? '已恢复草稿' : saved.conflict ? '草稿已恢复到本页；请在编辑区选择如何保留文章'
+      : '草稿已恢复到本页；自动保存失败，请复制备份', saved.ok ? '' : 'error');
   } catch {
     toast('这份草稿正文暂时无法恢复，原数据已保留，请导出备份', 'error');
+  } finally {
+    restoringDraft = false; button.disabled = false;
   }
 });
 document.addEventListener('keydown', event => {
@@ -481,14 +602,19 @@ document.addEventListener('click', event => {
   if (window.innerWidth <= 1180 && event.target.closest('.preview-header')) $('.style-panel').classList.toggle('open');
 });
 
-let startupIssue = restoredDocument.issue;
-try {
-  applyDocument(state);
-} catch {
-  preserveCurrentOnSave = true;
-  Object.assign(state, { mode: 'write', importedHtml: '', importedMeta: null });
-  applyDocument(state);
-  startupIssue = '已存转载正文暂时无法恢复，原始数据已保留；请导出备份';
-}
-if (startupIssue) { setSaveStatus(startupIssue, true); toast(startupIssue, 'error'); }
-else setSaveStatus(restoredDocument.found ? '已恢复本地内容' : '尚未保存');
+const editorInitialized = (async () => {
+  const restoredDocument = await localStore.readDocument();
+  baseDocument = restoredDocument.document; baseRevision = restoredDocument.revision;
+  let startupIssue = restoredDocument.issue;
+  try { applyDocument(restoredDocument.document); }
+  catch {
+    preserveCurrentOnSave = true;
+    applyDocument({ ...restoredDocument.document, mode: 'write', importedHtml: '', importedMeta: null });
+    startupIssue = '已存转载正文暂时无法恢复，原始数据已保留；请导出备份';
+  }
+  if (startupIssue) { setSaveStatus(startupIssue, true); toast(startupIssue, 'error'); }
+  else setSaveStatus(restoredDocument.found ? '已恢复本地内容' : '尚未保存');
+  editorReady = true;
+  $('.app-shell').inert = false;
+  $('#startupStatus').hidden = true;
+})();

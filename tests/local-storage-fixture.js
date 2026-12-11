@@ -22,7 +22,16 @@
   const $ = selector => document.querySelector(selector);
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const input = (selector, value) => { $(selector).value = value; $(selector).dispatchEvent(new Event('input', { bubbles: true })); };
-  const save = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+  const stored = async key => (await MoliStorageHarness.records())[key];
+  const save = async () => {
+    const original = saveLocalDraft;
+    let done;
+    saveLocalDraft = () => { done = original(); return done; };
+    try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true })); }
+    finally { saveLocalDraft = original; }
+    assert(done, 'save shortcut did not invoke snapshot saving');
+    await done;
+  };
   const until = async (predicate, message) => {
     const deadline = Date.now() + 4000;
     while (!predicate()) {
@@ -58,53 +67,57 @@
     if (name === 'blocked reads') {
       assert($('#markdownInput').value.length > 0 && $('#saveState').textContent.includes('无法读取'), 'blocked storage prevented initialization');
       input('#markdownInput', '# 仍可编辑\n\n本页保留');
-      await until(() => $('.document-state').classList.contains('error'), 'blocked write did not report an error');
+      await until(() => $('#saveState').textContent.includes('未保存'), 'blocked write did not report an error');
       assert($('#articleTitle').textContent === '仍可编辑', 'blocked storage stopped editing');
     } else if (name === 'malformed draft list') {
       $('#draftListButton').click();
+      await until(() => $('#draftList').textContent.includes('数据异常'), 'corrupt list did not finish reading');
       assert($('#draftsModal').open && $('#draftList').textContent.includes('数据异常'), 'corrupt list did not open safely');
       assert(moliTestValues['moli-drafts'] === '{broken', 'reading changed corrupt data');
-      $('#draftsModal').close(); save();
-      assert(moliTestValues['moli-drafts-recovery'] === '{broken', 'corrupt draft bytes were not preserved');
-      assert(JSON.parse(moliTestValues['moli-drafts']).length === 1, 'new snapshot was not saved');
+      $('#draftsModal').close(); await save();
+      assert(await stored('drafts-recovery') === '{broken', 'corrupt draft bytes were not preserved');
+      assert(JSON.parse(await stored('drafts')).length === 1, 'new snapshot was not saved');
       reload = true;
     } else if (name === 'malformed current and export') {
       assert($('#saveState').textContent.includes('数据异常'), 'corrupt current data was hidden');
       input('#markdownInput', '# 恢复后的新内容');
       await until(() => $('#saveState').textContent === '所有更改已保存', 'new content was not saved');
-      assert(moliTestValues['moli-document-recovery'] === '{broken', 'current raw bytes were lost');
+      assert(await stored('document-recovery') === '{broken', 'current raw bytes were lost');
       const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
       let blob; let filename;
       URL.createObjectURL = value => { blob = value; return 'blob:local-test'; };
       HTMLAnchorElement.prototype.click = function () { filename = this.download; };
       try {
         $('#exportLocalButton').click();
+        await until(() => Boolean(blob), 'backup did not finish reading');
         const backup = JSON.parse(await blob.text());
-        assert(filename.endsWith('.json') && backup.values['moli-document-recovery'] === '{broken', 'export omitted the raw recovery data');
+        assert(filename.endsWith('.json') && backup.records['document-recovery'] === '{broken'
+          && backup.values['moli-document'] === '{broken' && backup.currentPage.markdown === '# 恢复后的新内容', 'export omitted raw recovery or page data');
       } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
       reload = true;
     } else if (name === 'quota retry') {
       input('#markdownInput', '# 新编辑内容\n\n不能丢失的正文');
       await until(() => $('.document-state').classList.contains('error'), 'quota error was not shown');
       assert(moliTestValues['moli-document'] === original['moli-document'], 'failed save replaced the old document');
+      assert((await stored('document')).raw === original['moli-document'], 'failed save changed canonical document bytes');
       assert($('#markdownInput').value.includes('不能丢失') && !$('#saveState').textContent.includes('正在保存'), 'failed save lost the input or stayed busy');
-      moliTestFailures.set = false; save();
+      moliTestFailures.set = false; await save();
       assert($('#saveState').textContent === '所有更改已保存', 'retry did not clear the error');
       reload = true;
     } else if (name === 'snapshot write failure') {
-      input('#markdownInput', '# 当前新内容'); save();
-      assert(moliTestValues['moli-drafts'] === '[]', 'failed snapshot changed the list');
+      input('#markdownInput', '# 当前新内容'); await save();
+      assert(await stored('drafts') === '[]', 'failed snapshot changed the list');
       assert([...document.querySelectorAll('.toast.error')].some(node => node.textContent.includes('空间不足')), 'failed snapshot was not reported');
       assert(![...document.querySelectorAll('.toast')].some(node => node.textContent === '已保存到本地草稿'), 'snapshot failure reported success');
       reload = true;
     } else if (name === 'autosave fails but snapshot succeeds') {
-      input('#markdownInput', '# 快照中的新内容'); save();
-      assert(moliTestValues['moli-document'] === original['moli-document'], 'failed autosave replaced the current document');
-      assert(JSON.parse(moliTestValues['moli-drafts'])[0].document.markdown === '# 快照中的新内容', 'independent snapshot was lost');
+      input('#markdownInput', '# 快照中的新内容'); await save();
+      assert((await stored('document')).raw === original['moli-document'], 'failed autosave replaced the current document');
+      assert(JSON.parse(await stored('drafts'))[0].document.markdown === '# 快照中的新内容', 'independent snapshot was lost');
       assert($('.document-state').classList.contains('error') && $('#toastRegion').textContent.includes('快照已保存；自动保存失败'), 'partial persistence was misreported');
     } else if (name === 'empty document') {
-      $('#clearButton').click(); save();
-      assert($('#markdownInput').value === '' && JSON.parse(moliTestValues['moli-document']).markdown === '', 'intentional empty content was replaced');
+      $('#clearButton').click(); await save();
+      assert($('#markdownInput').value === '' && JSON.parse((await stored('document')).raw).markdown === '', 'intentional empty content was replaced');
       reload = true;
     } else if (name === 'repost snapshot and reload') {
       $('#repostTab').click(); $('#repostUrl').value = 'https://mp.weixin.qq.com/s/local-fixture';
@@ -113,27 +126,32 @@
       input('#insertContent', '编者按测试'); $('input[name="position"][value="bottom"]').click();
       $('.theme-card[data-theme="pulse"]').click(); $('#rhythmControl [data-rhythm="airy"]').click();
       input('#fontSizeInput', '18'); input('#contentWidthInput', '90'); input('#authorInput', '新署名'); input('#digestInput', '新摘要');
-      const expected = view(); save();
+      const expected = view(); await save();
       $('#writeTab').click(); $('#clearButton').click();
-      $('#draftListButton').click(); $('[data-draft-id]').click();
+      $('#draftListButton').click();
+      await until(() => Boolean($('[data-draft-id]')), 'snapshot list did not load');
+      $('[data-draft-id]').click();
+      await until(() => !$('#draftsModal').open && $('#saveState').textContent === '所有更改已保存', 'snapshot restore did not finish');
       sameView(expected);
       assert($('#articleContent').textContent.includes('当前原文第二段') && $('#articleContent').textContent.endsWith('编者按测试'), 'repost snapshot lost content or note placement');
       reload = true;
     } else if (name === 'partial legacy drafts') {
       $('#draftListButton').click();
+      await until(() => Boolean($('[data-draft-id]')), 'legacy draft did not load');
       assert($('#draftList').textContent.includes('部分') && !$('#draftList img') && !window.executed, 'legacy list was unsafe or failed to show valid records');
       $('[data-draft-id]').click();
-      assert($('#articleTitle').textContent === '旧草稿', 'valid legacy draft did not restore'); save();
-      assert(moliTestValues['moli-drafts-recovery'] === badDrafts, 'partial raw list was not preserved');
+      await until(() => $('#articleTitle').textContent === '旧草稿' && $('#saveState').textContent === '所有更改已保存', 'valid legacy draft did not restore');
+      await save();
+      assert(await stored('drafts-recovery') === badDrafts, 'partial raw list was not preserved');
       reload = true;
     } else if (name === 'recovery conflict') {
-      save();
-      assert(moliTestValues['moli-drafts'] === '{new damage' && moliTestValues['moli-drafts-recovery'] === '{older damage', 'existing recovery copy was overwritten');
+      await save();
+      assert(await stored('drafts') === '{new damage' && await stored('drafts-recovery') === '{older damage', 'existing recovery copy was overwritten');
       assert($('#toastRegion').textContent.includes('未覆盖原数据'), 'recovery conflict was not reported');
     } else if (name === 'unsupported restored article') {
       assert($('#saveState').textContent.includes('暂时无法恢复') && !$('#articleContent svg'), 'unsupported stored HTML was rendered or hidden');
-      input('#markdownInput', '# 可继续编辑'); save();
-      assert(moliTestValues['moli-document-recovery'] === original['moli-document'], 'unsupported original was not preserved');
+      input('#markdownInput', '# 可继续编辑'); await save();
+      assert(await stored('document-recovery') === original['moli-document'], 'unsupported original was not preserved');
       reload = true;
     } else if (name === 'legacy empty content') {
       assert($('#markdownInput').value === '' && $('#authorInput').value === '' && $('#articlePreview').classList.contains('theme-clear'), 'legacy empty/invalid fields were not normalized');

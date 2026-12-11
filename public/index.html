@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <p id="startupStatus" class="startup-status" role="status">正在读取本地内容…</p>
+  <div class="app-shell" inert>
     <header class="topbar">
       <a class="brand" href="#" aria-label="墨流首页">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -53,6 +54,16 @@
           <span class="format-pill">Markdown</span>
         </div>
 
+        <div class="save-conflict" id="saveConflict" role="status" hidden>
+          <strong>文章有其他修改，本页内容已保留</strong>
+          <p id="savedConflictSummary"></p>
+          <p>载入时先将本页另存草稿；保存本页修改会保留替换前的版本。草稿箱保留最近 20 份。</p>
+          <div class="conflict-actions">
+            <button class="button button-primary" id="loadSavedDocument" type="button">载入已保存版本</button>
+            <button class="button button-ghost" id="keepPageChanges" type="button">保存本页修改</button>
+            <button class="button button-ghost" id="saveConflictDraft" type="button">另存本页草稿</button>
+          </div>
+        </div>
         <div class="write-view" id="writeView">
           <div class="source-tools">
             <label class="tool-button file-label">

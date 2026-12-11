@@ -21,28 +21,21 @@ const { web: importNames } = require('./import-order-fixture.js');
   try {
     browser = await chromium.launch({ headless: true,
       ...(process.env.MOLI_CHROME_PATH ? { executablePath: process.env.MOLI_CHROME_PATH } : {}) });
-    async function load(page, values = {}, failures = {}) {
+    async function load(page, values = {}, failures = {}, keepDatabase = false) {
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      if (!keepDatabase) await page.evaluate(() => new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('moli-local-v1');
+        request.onsuccess = resolve; request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('Synthetic database cleanup blocked'));
+      }));
       await page.setContent(html);
-      await page.evaluate(({ values, failures }) => {
-        window.moliTestValues = { ...values }; window.moliTestFailures = failures; window.moliTestErrors = [];
-        Object.defineProperty(window, 'localStorage', { configurable: true, value: {
-          getItem(key) {
-            if (moliTestFailures.get) throw new DOMException('Synthetic blocked storage', 'SecurityError');
-            return moliTestValues[key] ?? null;
-          },
-          setItem(key, value) {
-            if (moliTestFailures.set || moliTestFailures.key === key) throw new DOMException('Synthetic quota', 'QuotaExceededError');
-            moliTestValues[key] = String(value);
-          },
-          removeItem(key) { delete moliTestValues[key]; }
-        } });
-        addEventListener('error', event => { moliTestErrors.push(event.message); event.preventDefault(); });
-        addEventListener('unhandledrejection', event => { moliTestErrors.push(String(event.reason)); event.preventDefault(); });
-      }, { values, failures });
+      await page.addScriptTag({ path: path.join(root, 'tests/local-storage-harness.js') });
+      await page.evaluate(({ values, failures }) => MoliStorageHarness.install(values, failures), { values, failures });
       for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
+      await page.waitForFunction(() => !document.querySelector('.app-shell').inert);
+      await page.evaluate(async () => { await localStore.readDrafts(); moliTestStorageArmed = true; });
     }
     for (const config of cases) {
       const page = await browser.newPage();
@@ -50,7 +43,7 @@ const { web: importNames } = require('./import-order-fixture.js');
         await load(page, config.values, config.failures);
         const result = await page.evaluate(name => MoliStorageBrowserTests.run(name), config.name);
         if (result.reloadValues) {
-          await load(page, result.reloadValues);
+          await load(page, result.reloadValues, {}, true);
           await page.evaluate(expected => MoliStorageBrowserTests.verifyReload(expected), result.expectedView);
         }
         console.log(`local storage: ${config.name}: passed`);

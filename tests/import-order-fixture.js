@@ -70,10 +70,21 @@
       if (name === 'typing during file') input('#markdownInput', '# 刚输入的新正文');
       if (name === 'clear during file') $('#clearButton').click();
       if (name === 'restore during file') {
-        localStorage.setItem('moli-drafts', JSON.stringify([{ id: 'restore-fixture', title: '待恢复草稿', document: {
-          version: 1, mode: 'write', markdown: '# 恢复的本地草稿', theme: 'clear'
-        } }]));
-        $('#draftListButton').click(); $('[data-draft-id="restore-fixture"]').click();
+        const seeded = await localStore.saveDraft({ version: 1, mode: 'write', markdown: '# 恢复的本地草稿', theme: 'clear' }, '待恢复草稿');
+        assert(seeded.ok, 'restore fixture could not save its snapshot');
+        const seededDraft = (await localStore.readDrafts()).drafts.find(item => item.title === '待恢复草稿');
+        assert(seededDraft, 'restore fixture snapshot missing');
+        const selector = `[data-draft-id="${seededDraft.id}"]`;
+        $('#draftListButton').click();
+        for (let tries = 0; !$(selector); tries += 1) {
+          assert(tries < 100, 'restore fixture did not load');
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        $(selector).click();
+        for (let tries = 0; $('#draftsModal').open; tries += 1) {
+          assert(tries < 100, 'restore fixture did not finish');
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
       }
       if (name === 'article after file') { const finishArticle = holdArticle(); finishArticle(); await drain(); }
       if (name === 'file read failure') first.reject(new Error('synthetic file read failure'));

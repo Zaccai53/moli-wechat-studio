@@ -41,6 +41,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .document-state.error { color: #a6423c; }
 .document-state.error .save-dot { background: #a6423c; box-shadow: none; }
 .mobile-save-warning { display: none; }
+.startup-status { position: fixed; z-index: 20; top: 70px; left: 20px; margin: 0; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--paper); color: var(--ink-soft); }
+.startup-status[hidden], .save-conflict[hidden] { display: none; }
+.save-conflict { flex-shrink: 0; max-height: 45%; overflow-y: auto; margin: 14px 16px 0; padding: 14px; border: 1px solid #e2b4ae; border-left: 3px solid #a6423c; border-radius: 9px; background: #fff8f6; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.save-conflict strong { color: #a6423c; }
+.save-conflict p { margin: 6px 0; color: var(--ink-soft); }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.conflict-actions .button { padding: 8px 10px; font-size: 12px; white-space: normal; }
 .top-actions { display: flex; align-items: center; gap: 9px; }
 .button, .icon-button, .tool-button, .text-button, .rail-button, .mode-tab, .device-switch button, .theme-card, .segmented button { border: 0; cursor: pointer; }
 .button { height: 38px; padding: 0 17px; border-radius: 10px; font-size: 12px; font-weight: 650; letter-spacing: .02em; transition: transform .2s, box-shadow .2s, background .2s; }
