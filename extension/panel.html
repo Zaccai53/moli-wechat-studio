@@ -12,13 +12,13 @@
     <button id="closeButton" type="button" aria-label="关闭">×</button>
   </header>
 
-  <nav role="tablist">
-    <button class="active" data-tab="markdown" type="button">Markdown</button>
-    <button data-tab="repost" type="button">转载</button>
+  <nav role="tablist" aria-label="排版与转载模式">
+    <button class="active" id="markdownModeTab" role="tab" aria-selected="true" aria-controls="markdownTab" tabindex="0" data-tab="markdown" type="button">Markdown</button>
+    <button id="repostModeTab" role="tab" aria-selected="false" aria-controls="repostTab" tabindex="-1" data-tab="repost" type="button">转载</button>
   </nav>
 
   <main>
-    <section id="markdownTab" class="tab-panel">
+    <section id="markdownTab" class="tab-panel" role="tabpanel" aria-labelledby="markdownModeTab">
       <div class="row two">
         <label>风格<select id="theme"><option value="clear">澄明蓝</option><option value="zen">赛博禅</option><option value="pulse">数字脉冲</option></select></label>
         <label>节奏<select id="rhythm"><option value="relaxed">舒展</option><option value="compact">紧凑</option><option value="airy">留白</option></select></label>
@@ -26,11 +26,12 @@
       <label>标题（留空则读取一级标题）<input id="title" type="text" maxlength="64"></label>
       <label>作者<input id="author" type="text" maxlength="8"></label>
       <label>Markdown 正文<textarea id="markdown" spellcheck="false" placeholder="# 标题&#10;&#10;从这里开始写正文…"></textarea></label>
-      <label class="file-button">导入 .md / .txt<input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown"></label>
+      <button class="file-button" id="openMarkdownFile" type="button">导入 .md / .txt</button>
+      <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
       <button class="primary" id="applyButton" type="button">排版并写入正文</button>
     </section>
 
-    <section id="repostTab" class="tab-panel" hidden>
+    <section id="repostTab" class="tab-panel" role="tabpanel" aria-labelledby="repostModeTab" tabindex="0" hidden>
       <div class="mode-card">
         <b>公众号原生转载（推荐）</b>
         <p>由微信读取原文并保留图片、出处和授权状态；扩展只负责搜索和添加指定内容。</p>
@@ -80,7 +81,8 @@
           <label><input type="radio" name="nativePosition" value="top" checked> 放在文首</label>
           <label><input type="radio" name="nativePosition" value="bottom"> 放在文末</label>
         </div>
-        <label class="file-button tail-image-button">选择结尾图片<input id="tailImageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+        <button class="file-button tail-image-button" id="openTailImageFile" type="button">选择结尾图片</button>
+        <input id="tailImageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
         <div class="image-file-status" id="tailImageStatus">尚未选择结尾图片</div>
         <button class="link-button" id="clearTailImage" type="button">移除默认结尾图片</button>
         <div class="settings-hint">增补设置会自动保存为默认值，原文链接不会保存。</div>

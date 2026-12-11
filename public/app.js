@@ -253,6 +253,7 @@ function switchMode(mode) {
     const active = tab.dataset.mode === mode;
     tab.classList.toggle('active', active);
     tab.setAttribute('aria-selected', active);
+    tab.tabIndex = active ? 0 : -1;
   });
   $('#writeView').hidden = mode !== 'write';
   $('#repostView').hidden = mode !== 'repost';
@@ -494,7 +495,22 @@ $('#articleDate').textContent = new Intl.DateTimeFormat('zh-CN', { year: 'numeri
 markdownInput.addEventListener('input', event => { state.markdown = event.target.value; render(); markSaving(); });
 authorInput.addEventListener('input', event => { state.author = event.target.value; render(); markSaving(); });
 digestInput.addEventListener('input', event => { state.digest = event.target.value; markSaving(); });
-$$('.mode-tab').forEach(tab => tab.addEventListener('click', () => { switchMode(tab.dataset.mode); markSaving(); }));
+const modeTabs = $$('.mode-tab');
+modeTabs.forEach(tab => {
+  tab.addEventListener('click', () => { switchMode(tab.dataset.mode); markSaving(); });
+  tab.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = modeTabs.indexOf(tab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? modeTabs.length - 1
+      : event.key === 'ArrowLeft' ? (index + modeTabs.length - 1) % modeTabs.length
+      : event.key === 'ArrowRight' ? (index + 1) % modeTabs.length : null;
+    if (next === null) return;
+    event.preventDefault();
+    modeTabs[next].focus();
+    if (modeTabs[next].getAttribute('aria-selected') !== 'true') modeTabs[next].click();
+  });
+});
+$('#openMarkdownFile').addEventListener('click', () => $('#fileInput').click());
 $('#fileInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;

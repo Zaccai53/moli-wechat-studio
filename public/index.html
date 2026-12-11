@@ -48,8 +48,8 @@
       <section class="source-panel" aria-label="内容编辑区">
         <div class="panel-header source-header">
           <div class="mode-switch" role="tablist" aria-label="内容模式">
-            <button class="mode-tab active" id="writeTab" role="tab" aria-selected="true" data-mode="write" type="button">创作排版</button>
-            <button class="mode-tab" id="repostTab" role="tab" aria-selected="false" data-mode="repost" type="button">转载加工</button>
+            <button class="mode-tab active" id="writeTab" role="tab" aria-selected="true" aria-controls="writeView" tabindex="0" data-mode="write" type="button">创作排版</button>
+            <button class="mode-tab" id="repostTab" role="tab" aria-selected="false" aria-controls="repostView" tabindex="-1" data-mode="repost" type="button">转载加工</button>
           </div>
           <span class="format-pill">Markdown</span>
         </div>
@@ -64,13 +64,13 @@
             <button class="button button-ghost" id="saveConflictDraft" type="button">另存本页草稿</button>
           </div>
         </div>
-        <div class="write-view" id="writeView">
+        <div class="write-view" id="writeView" role="tabpanel" aria-labelledby="writeTab">
           <div class="source-tools">
-            <label class="tool-button file-label">
+            <button class="tool-button file-label" id="openMarkdownFile" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
               导入 .md / .txt
-              <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown">
-            </label>
+            </button>
+            <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
             <button class="tool-button" id="sampleButton" type="button">载入示例</button>
             <span class="source-hint">支持标题、列表、引用、代码与表格</span>
           </div>
@@ -82,7 +82,7 @@
           </div>
         </div>
 
-        <div class="repost-view" id="repostView" hidden>
+        <div class="repost-view" id="repostView" role="tabpanel" aria-labelledby="repostTab" tabindex="0" hidden>
           <div class="repost-intro">
             <span class="kicker">REPRINT WORKFLOW</span>
             <h2>保留原文气质，<br>加入你的说明。</h2>

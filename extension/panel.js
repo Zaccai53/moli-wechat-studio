@@ -218,16 +218,35 @@ async function run(button, action, payload, loadingText) {
 
 function activateTab(tab) {
   const target = tab === 'repost' ? 'repost' : 'markdown';
-  document.querySelectorAll('nav button').forEach(item => item.classList.toggle('active', item.dataset.tab === target));
+  document.querySelectorAll('nav [data-tab]').forEach(item => {
+    const active = item.dataset.tab === target;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-selected', String(active));
+    item.tabIndex = active ? 0 : -1;
+  });
   $('#markdownTab').hidden = target !== 'markdown';
   $('#repostTab').hidden = target !== 'repost';
 }
 
-document.querySelectorAll('nav button').forEach(button => button.addEventListener('click', () => {
-  activateTab(button.dataset.tab);
-}));
+const modeTabs = [...document.querySelectorAll('nav [data-tab]')];
+modeTabs.forEach(button => {
+  button.addEventListener('click', () => activateTab(button.dataset.tab));
+  button.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const index = modeTabs.indexOf(button);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? modeTabs.length - 1
+      : event.key === 'ArrowLeft' ? (index + modeTabs.length - 1) % modeTabs.length
+      : event.key === 'ArrowRight' ? (index + 1) % modeTabs.length : null;
+    if (next === null) return;
+    event.preventDefault();
+    modeTabs[next].focus();
+    if (modeTabs[next].getAttribute('aria-selected') !== 'true') modeTabs[next].click();
+  });
+});
 
 $('#markdown').addEventListener('input', () => { markdownRevision += 1; });
+$('#openMarkdownFile').addEventListener('click', () => $('#fileInput').click());
+$('#openTailImageFile').addEventListener('click', () => $('#tailImageInput').click());
 $('#fileInput').addEventListener('change', async event => {
   const [file] = event.target.files;
   if (!file) return;
