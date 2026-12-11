@@ -15,6 +15,7 @@ const MODEL_ACTIONS = new Set(['MOLI_MODEL_GET', 'MOLI_MODEL_SAVE', 'MOLI_MODEL_
 
 const ALLOWED_HOST = 'mp.weixin.qq.com';
 const FETCH_TIMEOUT_MS = 15000;
+const MAX_ARTICLE_BYTES = 10 * 1024 * 1024;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (MODEL_ACTIONS.has(message?.type)) {
@@ -46,6 +47,32 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
+async function readArticleHtml(response) {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0, complete = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { complete = true; break; }
+      size += value.byteLength;
+      if (size > MAX_ARTICLE_BYTES) throw new Error('原文内容过大（最多 10 MiB），已停止读取');
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { throw new Error('原文编码无效，未导入；请检查原文后重试'); }
+  } finally {
+    if (!complete) {
+      try { await reader.cancel(); } catch { /* Keep the read/size error. */ }
+    }
+    reader.releaseLock();
+  }
+}
+
 async function fetchArticle(rawUrl) {
   let url;
   try { url = new URL(rawUrl); }
@@ -65,6 +92,7 @@ async function fetchArticle(rawUrl) {
         signal: controller.signal
       });
       if (response.status < 300 || response.status >= 400) break;
+      await response.body?.cancel();
       if (redirectCount === 5) throw new Error('原文跳转次数过多，已停止读取');
       const locationHeader = response.headers.get('location');
       if (!locationHeader) throw new Error('无法安全验证原文跳转，已停止读取');
@@ -79,7 +107,7 @@ async function fetchArticle(rawUrl) {
       throw new Error('原文跳转到了未授权域名，已为安全起见停止读取');
     }
     if (!response.ok) throw new Error(`读取原文失败（HTTP ${response.status}）`);
-    const html = await response.text();
+    const html = await readArticleHtml(response);
     if (html.includes('secitptpage/verify') || html.includes('当前环境异常')) {
       throw new Error('微信拦截了公开页面直读，请改用“公众号原生转载”搜索');
     }
@@ -90,5 +118,6 @@ async function fetchArticle(rawUrl) {
     throw error;
   } finally {
     clearTimeout(timeout);
+    controller.abort();
   }
 }

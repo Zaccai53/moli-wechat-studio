@@ -76,7 +76,7 @@ test('bounds article fetches with an abort signal', async () => {
       ok: true,
       status: 200,
       url: 'https://mp.weixin.qq.com/s/example',
-      text: async () => '<div id="js_content">article</div>'
+      body: new Response('<div id="js_content">article</div>').body
     };
   });
 
