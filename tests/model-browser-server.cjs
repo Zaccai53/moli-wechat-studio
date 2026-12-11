@@ -37,6 +37,12 @@ function createServer(){return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://fixture');res.setHeader('Cache-Control','no-store');
  if(req.method==='POST'){
   let body='';for await(const chunk of req)body+=chunk;
+  if(url.pathname==='/null-contract'){
+   const input=JSON.parse(body);
+   const valid=Object.hasOwn(input,'conversation')&&input.conversation===null&&!Object.hasOwn(input,'deprecated');
+   res.statusCode=valid?200:400;res.setHeader('Content-Type','application/json');
+   return res.end(JSON.stringify(valid?{data:[{text:'合成荐语：理解明确空值与协作实践。'}]}:{error:'required conversation:null missing or deprecated field present'}));
+  }
   const note=body.includes('第二篇')?'第二篇合成荐语：认识另一种可能。':'合成荐语：一起探索协作的新可能。';
   let result={choices:[{message:{content:note},finish_reason:'stop'}]};
   if(url.pathname.endsWith('/responses'))result={status:'completed',output:[{type:'message',content:[{type:'output_text',text:note}]}]};

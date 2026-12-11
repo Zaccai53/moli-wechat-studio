@@ -71,8 +71,11 @@
     if (config.protocol === 'messages') body = { model:config.model, system:SYSTEM, messages:[{role:'user',content:prompt}], max_tokens:1024, stream:false };
     if (config.protocol === 'gemini') body = { systemInstruction:{parts:[{text:SYSTEM}]}, contents:[{role:'user',parts:[{text:prompt}]}], generationConfig:{maxOutputTokens:1024} };
     if (config.protocol === 'custom') body = substitute(parseObject(config.template,'请求模板'), vars);
-    body = { ...body, ...substitute(parseObject(config.extra,'附加参数'),vars) };
-    for (const key of Object.keys(body)) if (body[key] === null) delete body[key];
+    const extra = substitute(parseObject(config.extra,'附加参数'),vars);
+    body = { ...body, ...extra };
+    // Only extra parameters use null as a removal instruction. A custom
+    // template's explicit null is part of the API's requested JSON body.
+    for (const [key,value] of Object.entries(extra)) if (value === null) delete body[key];
     if (body.stream === true) throw new ModelError('当前接入使用非流式 JSON 响应，请关闭 stream');
     const headers = { 'Content-Type':'application/json' };
     if (config.auth === 'bearer') headers.Authorization = `Bearer ${config.apiKey}`;

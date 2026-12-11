@@ -1,6 +1,7 @@
 (function expose(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.MoliModelPanelTests=factory();})(globalThis,function(){
  const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation','connection: stale generate','connection: stale save','connection: stale clear','connection: stale test','connection: load current profile','connection: changed during request','connection: stale candidate','connection: stale automatic action','connection: typing during save','connection: typing during load','connection: typing during clear','connection: single flight','connection: stale empty snapshot',
- 'native source: changed text stops apply','native source: changed title stops apply','native source: unreadable article stops apply','native source: changed article after provider failure stops apply','native source: unreadable article after provider failure stops apply','native source: unchanged article retains provider fallback','native source: manual changed article preserves input','native source: new action uses the new article'];
+ 'native source: changed text stops apply','native source: changed title stops apply','native source: unreadable article stops apply','native source: changed article after provider failure stops apply','native source: unreadable article after provider failure stops apply','native source: unchanged article retains provider fallback','native source: manual changed article preserves input','native source: new action uses the new article',
+ 'custom JSON: explicit null contract','custom JSON: extra null removes only selected field','custom JSON: automatic action with explicit null'];
  const $=selector=>document.querySelector(selector),assert=(value,message)=>{if(!value)throw Error(message);};
  const input=(selector,value)=>{$(selector).value=value;$(selector).dispatchEvent(new Event('input',{bubbles:true}));};
  async function until(predicate){const end=Date.now()+6000;while(!predicate()){if(Date.now()>end)throw Error('model UI did not settle');await new Promise(resolve=>setTimeout(resolve,10));}}
@@ -121,6 +122,26 @@
    }
   }
   if(name.startsWith('connection:'))await connectionCase(name,state);
+  if(name.startsWith('custom JSON:')) {
+   const overrides=name.includes('extra null');
+   await connect('custom',{
+    '#modelEndpoint':location.origin+'/null-contract','#modelAuth':'none',
+    '#modelTemplate':JSON.stringify({engine:'{{model}}',prompt:'{{prompt}}',conversation:null,...(overrides?{deprecated:true,limit:null}:{}),enabled:false,count:0,prefix:'',options:{seed:null}}),
+    '#modelExtra':overrides?'{"deprecated":null,"limit":64}':'{}','#modelResponsePath':'/data/0/text',
+   });
+   if(name.includes('automatic')) {
+    $('#searchNativeButton').click();await until(()=>state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'));
+    assert(state.actions.find(x=>x.action==='SEARCH_NATIVE_REPOST').payload.note.includes('明确空值'),'automatic action did not use the custom response');
+   }else await generate();
+   assert($('#note').value.includes('明确空值'),'required null contract did not produce a recommendation');
+   assert(state.calls.length===1,'custom request was retried');
+   const body=JSON.parse(state.calls[0].body);
+   assert(Object.hasOwn(body,'conversation')&&body.conversation===null,'explicit template null was omitted');
+   assert(body.enabled===false&&body.count===0&&body.prefix===''&&body.options.seed===null,'JSON values changed');
+   assert(!Object.hasOwn(body,'deprecated'),'extra null did not remove the field');
+   if(overrides)assert(body.limit===64,'extra non-null override was not sent');
+   assert(state.settings.moliSettings.note==='原有默认荐语','custom generation changed cross-article defaults');
+  }
   assert(state.errors.length===0,'uncaught model error: '+state.errors.join(';'));
   return {name,passed:true,note:$('#note').value,status:$('#modelStatus').textContent,modelRequests:state.calls.map(x=>({path:x.path,model:x.model})),actions:state.actions.map(x=>({action:x.action,note:x.payload?.note})),defaultNote:state.settings.moliSettings.note};
  }
