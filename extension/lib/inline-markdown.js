@@ -126,7 +126,15 @@
     return render(String(source || '').replace(/&(amp|lt|gt|quot|#39);/g, value => entities[value]), options);
   }
 
-  const api = Object.freeze({ render, renderEscaped, renderDocument, documentTitle });
+  // Preserve the existing UTF-16 length budget without splitting a valid pair.
+  function truncateText(value, limit) {
+    const clipped = value.slice(0, limit);
+    const last = clipped.charCodeAt(clipped.length - 1), next = value.charCodeAt(clipped.length);
+    return last >= 0xD800 && last <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF
+      ? clipped.slice(0, -1) : clipped;
+  }
+
+  const api = Object.freeze({ render, renderEscaped, renderDocument, documentTitle, truncateText });
   global.MoliInlineMarkdown = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

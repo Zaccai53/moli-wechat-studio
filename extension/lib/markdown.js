@@ -32,9 +32,9 @@
       fontSize: options.fontSize, rhythm: options.rhythm, allowDataImages: true });
   }
 
-  function title(markdown) { return inlineParser.documentTitle(markdown).slice(0, 64); }
+  function title(markdown) { return inlineParser.truncateText(inlineParser.documentTitle(markdown), 64); }
 
-  const api = { render, title, escapeHtml, THEMES };
+  const api = { render, title, escapeHtml, THEMES, truncateText: inlineParser.truncateText };
   global.MoliMarkdown = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

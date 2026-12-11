@@ -448,7 +448,7 @@
 
   async function setTitle(value) {
     if (!value) return;
-    const title = value.trim().slice(0, 64);
+    const title = MoliMarkdown.truncateText(value.trim(), 64);
     const editor = findFirst(SELECTORS.titleEditor);
     if (editor) {
       await replaceEditableVerified(editor, MoliMarkdown.escapeHtml(title), title, '标题未能写入公众号编辑器，请刷新页面后重试');
@@ -468,16 +468,16 @@
     if (payload.titleMode === 'custom') {
       const custom = String(payload.customTitle || '').trim();
       if (!custom) throw new Error('选择自定义标题后，需要填写新标题');
-      return custom.slice(0, 64);
+      return MoliMarkdown.truncateText(custom, 64);
     }
     const prefix = '活动推荐 | ';
-    return (original.startsWith(prefix) ? original : `${prefix}${original}`).slice(0, 64);
+    return MoliMarkdown.truncateText(original.startsWith(prefix) ? original : `${prefix}${original}`, 64);
   }
 
   async function setArticleMetadata(payload) {
     if (payload.title) await setTitle(payload.title);
-    if (payload.author) setNativeValue(findFirst(SELECTORS.author), payload.author.slice(0, 8));
-    if (payload.digest) setNativeValue(findFirst(SELECTORS.digest), payload.digest.slice(0, 120));
+    if (payload.author) setNativeValue(findFirst(SELECTORS.author), MoliMarkdown.truncateText(payload.author, 8));
+    if (payload.digest) setNativeValue(findFirst(SELECTORS.digest), MoliMarkdown.truncateText(payload.digest, 120));
     if (payload.sourceUrl) setNativeValue(findFirst(SELECTORS.sourceUrl), payload.sourceUrl);
   }
 
@@ -1111,8 +1111,8 @@
     ensureCurrent();
     await clearPendingPublicFallback();
     ensureCurrent();
-    const recommendationTitle = (payload.noteTitle || '编者荐语').slice(0, 10);
-    const recommendationContent = (payload.note || '').slice(0, 120);
+    const recommendationTitle = MoliMarkdown.truncateText(payload.noteTitle || '编者荐语', 10);
+    const recommendationContent = MoliMarkdown.truncateText(payload.note || '', 120);
     await setNativeValueVerified(titleField, recommendationTitle, '荐语标题未能写入公众号编辑器');
     ensureCurrent();
     await replaceEditableVerified(

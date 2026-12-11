@@ -401,7 +401,7 @@ async function publishToWechat(event) {
   const article = {
     title: articleTitle.textContent,
     author: state.author,
-    digest: state.digest || articleContent.innerText.slice(0, 100),
+    digest: state.digest || MoliInlineMarkdown.truncateText(articleContent.innerText, 100),
     content: articleContent.innerHTML,
     sourceUrl: state.mode === 'repost' ? state.importedMeta?.sourceUrl || '' : '',
     thumbMediaId: $('#thumbMediaId').value.trim(),

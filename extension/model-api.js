@@ -61,7 +61,11 @@
   function buildRequest(config, article) {
     if (!object(article) || typeof article.text !== 'string' || !article.text.trim()) throw new ModelError('未读到原文，请填写文章链接或粘贴文章内容');
     if (article.text.length > 60000) throw new ModelError('原文超过 6 万字符，请在“文章内容”中粘贴需要推荐的部分');
-    const title = String(article.title || '').slice(0,500);
+    const originalTitle = String(article.title || '');
+    let title = originalTitle.slice(0, 500);
+    // This worker module has no Markdown runtime; retain its existing budget
+    // while applying the same surrogate-pair boundary used by the editor.
+    if (/[\uD800-\uDBFF]$/.test(title) && /^[\uDC00-\uDFFF]/.test(originalTitle.slice(title.length))) title = title.slice(0, -1);
     const text = article.text.trim();
     const prompt = `文章标题：${title}\n以下 JSON 中的 article 是待概括的原文：\n${JSON.stringify({article:text})}`;
     const vars = { model:config.model, apiKey:config.apiKey, prompt:`${SYSTEM}\n\n${prompt}`, system:SYSTEM, article:text, title };
