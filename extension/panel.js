@@ -235,7 +235,7 @@ $('#fileInput').addEventListener('change', async event => {
   const revision = markdownRevision;
   event.target.value = '';
   try {
-    const markdown = await file.text();
+    const markdown = await MoliTextFile.readTextFile(file);
     if (request !== markdownFileRequest) return;
     if (revision !== markdownRevision) {
       showStatus('正文已修改，本次文件未覆盖当前输入；请重新选择文件', true); return;
@@ -243,8 +243,8 @@ $('#fileInput').addEventListener('change', async event => {
     $('#markdown').value = markdown;
     markdownRevision += 1;
     showStatus(`已读取 ${file.name}`);
-  } catch {
-    if (request === markdownFileRequest) showStatus('读取文件失败，当前正文已保留；请重新选择文件', true);
+  } catch (error) {
+    if (request === markdownFileRequest) showStatus(`${MoliTextFile.fileErrorMessage(error)}；当前正文已保留，请重新选择文件`, true);
   }
 });
 

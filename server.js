@@ -299,6 +299,7 @@ async function handleApi(req, res, pathname) {
 function serveFile(res, pathname) {
   const requestPath = pathname === '/' ? '/index.html' : pathname;
   const sharedScripts = {
+    '/shared/text-file.js': 'extension/lib/text-file.js',
     '/shared/article-html.js': 'extension/lib/article-html.js',
     '/shared/markdown-it.js': 'extension/lib/vendor/markdown-it.umd.min.js',
     '/shared/markdown-it.umd.min.js.map': 'extension/lib/vendor/markdown-it.umd.min.js.map',

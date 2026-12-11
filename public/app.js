@@ -502,7 +502,7 @@ $('#fileInput').addEventListener('change', async event => {
   const revision = contentRevision;
   event.target.value = '';
   try {
-    const markdown = await file.text();
+    const markdown = await MoliTextFile.readTextFile(file);
     if (request !== contentImportRequest) return;
     if (revision !== contentRevision) {
       toast('文章已修改，本次文件未覆盖当前内容；请重新选择文件', 'error'); return;
@@ -510,8 +510,8 @@ $('#fileInput').addEventListener('change', async event => {
     state.markdown = markdown;
     markdownInput.value = state.markdown;
     switchMode('write'); render(); markSaving(); toast(`已导入 ${file.name}`);
-  } catch {
-    if (request === contentImportRequest) toast('读取文件失败，当前文章已保留；请重新选择文件', 'error');
+  } catch (error) {
+    if (request === contentImportRequest) toast(`${MoliTextFile.fileErrorMessage(error)}；当前文章已保留，请重新选择文件`, 'error');
   }
 });
 $('#sampleButton').addEventListener('click', () => { state.markdown = SAMPLE; markdownInput.value = SAMPLE; render(); markSaving(); });
