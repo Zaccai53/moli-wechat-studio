@@ -87,6 +87,21 @@ function createInsertNote() {
   return `<div class="insert-note">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
 }
 
+function updateStyleSelection() {
+  for (const [selector, valueKey, selectedValue, className] of [
+    ['.theme-card', 'theme', state.theme, 'selected'],
+    ['#rhythmControl button', 'rhythm', state.rhythm, 'active'],
+    ['.device-switch button', 'width', articlePreview.classList.contains('wide') ? 'wide' : 'mobile', 'active']
+  ]) {
+    $$(selector).forEach(button => {
+      const selected = button.dataset[valueKey] === selectedValue;
+      button.classList.toggle(className, selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+  }
+  $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
+}
+
 function render() {
   let content;
   let title;
@@ -109,6 +124,7 @@ function render() {
   articlePreview.style.setProperty('--article-line-height', rhythmMap[state.rhythm][0]);
   articlePreview.style.setProperty('--paragraph-space', rhythmMap[state.rhythm][1]);
   $('#wordCount').textContent = `${plainText().length} 字 · 约 ${Math.max(1, Math.ceil(plainText().length / 450))} 分钟阅读`;
+  updateStyleSelection();
   updateSpectrum();
 }
 
@@ -230,9 +246,6 @@ function applyDocument(document, { invalidate = true } = {}) {
     if (element.value !== value) element.value = value;
   }
   $$('input[name="position"]').forEach(input => { input.checked = input.value === state.position; });
-  $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
-  $$('#rhythmControl button').forEach(button => button.classList.toggle('active', button.dataset.rhythm === state.rhythm));
-  $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
   $('#fontSizeInput').value = state.fontSize;
   $('#fontSizeValue').textContent = `${state.fontSize} px`;
   $('#contentWidthInput').value = state.contentWidth;
@@ -565,29 +578,23 @@ $('#insertContent').addEventListener('input', () => { render(); markSaving(); })
 $$('input[name="position"]').forEach(input => input.addEventListener('change', () => { render(); markSaving(); }));
 $$('.theme-card').forEach(card => card.addEventListener('click', () => {
   state.theme = card.dataset.theme;
-  $$('.theme-card').forEach(item => item.classList.toggle('selected', item === card));
   render(); markSaving(['theme']);
 }));
-$$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
 $$('#rhythmControl button').forEach(button => button.addEventListener('click', () => {
   state.rhythm = button.dataset.rhythm;
-  $$('#rhythmControl button').forEach(item => item.classList.toggle('active', item === button));
-  $('#rhythmValue').textContent = ({ compact: '紧凑', relaxed: '舒展', airy: '留白' })[state.rhythm];
   render(); markSaving(['rhythm']);
 }));
 $('#fontSizeInput').addEventListener('input', event => { state.fontSize = Number(event.target.value); $('#fontSizeValue').textContent = `${state.fontSize} px`; render(); markSaving(['fontSize']); });
 $('#contentWidthInput').addEventListener('input', event => { state.contentWidth = Number(event.target.value); $('#contentWidthValue').textContent = `${state.contentWidth}%`; render(); markSaving(['contentWidth']); });
 $$('.device-switch button').forEach(button => button.addEventListener('click', () => {
-  $$('.device-switch button').forEach(item => item.classList.toggle('active', item === button));
   articlePreview.classList.toggle('wide', button.dataset.width === 'wide');
+  updateStyleSelection();
 }));
 $('#resetStyleButton').addEventListener('click', () => {
   state.theme = 'clear'; state.rhythm = 'relaxed'; state.fontSize = 16; state.contentWidth = 100;
   $('#fontSizeInput').value = 16; $('#contentWidthInput').value = 100;
   $('#fontSizeValue').textContent = '16 px'; $('#contentWidthValue').textContent = '100%';
-  $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === 'clear'));
-  $$('#rhythmControl button').forEach(button => button.classList.toggle('active', button.dataset.rhythm === 'relaxed'));
-  $('#rhythmValue').textContent = '舒展'; render(); markSaving(['theme', 'rhythm', 'fontSize', 'contentWidth']);
+  render(); markSaving(['theme', 'rhythm', 'fontSize', 'contentWidth']);
 });
 $('#copyButton').addEventListener('click', copyRichText);
 $('#publishButton').addEventListener('click', () => { $('#publishModal').showModal(); checkConnection(); });

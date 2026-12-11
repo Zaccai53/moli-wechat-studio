@@ -111,10 +111,10 @@
             <strong id="previewModeLabel">手机阅读</strong>
           </div>
           <div class="device-switch" role="group" aria-label="预览宽度">
-            <button class="active" data-width="mobile" type="button" aria-label="手机预览">
+            <button class="active" data-width="mobile" type="button" aria-pressed="true" aria-label="手机预览">
               <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4M11 19h2"/></svg>
             </button>
-            <button data-width="wide" type="button" aria-label="宽屏预览">
+            <button data-width="wide" type="button" aria-pressed="false" aria-label="宽屏预览">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
             </button>
           </div>
@@ -146,31 +146,31 @@
         <div class="style-scroll">
           <section class="settings-section">
             <div class="section-title"><span>风格模板</span><small>3</small></div>
-            <div class="theme-grid">
-              <button class="theme-card selected" data-theme="clear" type="button">
+            <div class="theme-grid" role="group" aria-label="风格模板">
+              <button class="theme-card selected" data-theme="clear" type="button" aria-pressed="true">
                 <span class="theme-preview clear-preview"><i></i><b></b><em></em></span>
                 <span><b>澄明蓝</b><small>理性 · 清晰</small></span>
-                <i class="check">✓</i>
+                <i class="check" aria-hidden="true">✓</i>
               </button>
-              <button class="theme-card" data-theme="zen" type="button">
+              <button class="theme-card" data-theme="zen" type="button" aria-pressed="false">
                 <span class="theme-preview zen-preview"><i></i><b></b><em></em></span>
                 <span><b>赛博禅</b><small>克制 · 留白</small></span>
-                <i class="check">✓</i>
+                <i class="check" aria-hidden="true">✓</i>
               </button>
-              <button class="theme-card" data-theme="pulse" type="button">
+              <button class="theme-card" data-theme="pulse" type="button" aria-pressed="false">
                 <span class="theme-preview pulse-preview"><i></i><b></b><em></em></span>
                 <span><b>数字脉冲</b><small>锋利 · 鲜活</small></span>
-                <i class="check">✓</i>
+                <i class="check" aria-hidden="true">✓</i>
               </button>
             </div>
           </section>
 
           <section class="settings-section">
             <div class="section-title"><span>阅读节奏</span><small id="rhythmValue">舒展</small></div>
-            <div class="segmented" id="rhythmControl">
-              <button data-rhythm="compact" type="button">紧凑</button>
-              <button class="active" data-rhythm="relaxed" type="button">舒展</button>
-              <button data-rhythm="airy" type="button">留白</button>
+            <div class="segmented" id="rhythmControl" role="group" aria-label="阅读节奏">
+              <button data-rhythm="compact" type="button" aria-pressed="false">紧凑</button>
+              <button class="active" data-rhythm="relaxed" type="button" aria-pressed="true">舒展</button>
+              <button data-rhythm="airy" type="button" aria-pressed="false">留白</button>
             </div>
             <label class="range-field">
               <span>正文字号 <output id="fontSizeValue">16 px</output></span>
