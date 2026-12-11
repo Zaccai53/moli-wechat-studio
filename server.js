@@ -290,19 +290,26 @@ async function getAccessToken() {
 }
 
 async function callWechat(apiPath, payload) {
-  const token = await getAccessToken();
-  const { response, result } = await fetchJsonWithTimeout(`https://api.weixin.qq.com/cgi-bin/${apiPath}?access_token=${encodeURIComponent(token)}`, {
-    method: 'POST',
-    redirect: 'error',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok || result.errcode) {
-    const error = new Error(result.errmsg || '公众号接口调用失败');
-    error.details = result;
+  let token;
+  try { token = await getAccessToken(); }
+  catch (error) { error.writeOutcome = 'not_created'; throw error; }
+  try {
+    const { response, result } = await fetchJsonWithTimeout(`https://api.weixin.qq.com/cgi-bin/${apiPath}?access_token=${encodeURIComponent(token)}`, {
+      method: 'POST', redirect: 'error',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok || result.errcode) {
+      const error = new Error(result.errmsg || '公众号接口调用失败');
+      error.details = result;
+      throw error;
+    }
+    return result;
+  } catch (error) {
+    // A write was attempted; no error is proof that nothing took effect.
+    error.writeOutcome = 'unknown';
     throw error;
   }
-  return result;
 }
 
 function hasUnpairedSurrogate(value) {
@@ -357,20 +364,26 @@ async function handleApi(req, res, pathname) {
   if (pathname === '/api/wechat/draft' && req.method === 'POST') {
     const article = await readBody(req);
     const inputError = articleInputError(article);
-    if (inputError) return sendJson(res, 400, { error: inputError });
-    const result = await callWechat('draft/add', {
-      articles: [{
-        article_type: 'news',
-        title: article.title,
-        author: article.author || '',
-        digest: article.digest || '',
-        content: article.content,
-        content_source_url: article.sourceUrl || '',
-        thumb_media_id: article.thumbMediaId,
-        need_open_comment: article.openComment ? 1 : 0,
-        only_fans_can_comment: article.fansOnlyComment ? 1 : 0
-      }]
-    });
+    if (inputError) return sendJson(res, 400, { error: inputError, draftOutcome: 'not_created' });
+    let result;
+    try {
+      result = await callWechat('draft/add', {
+        articles: [{
+          article_type: 'news',
+          title: article.title,
+          author: article.author || '',
+          digest: article.digest || '',
+          content: article.content,
+          content_source_url: article.sourceUrl || '',
+          thumb_media_id: article.thumbMediaId,
+          need_open_comment: article.openComment ? 1 : 0,
+          only_fans_can_comment: article.fansOnlyComment ? 1 : 0
+        }]
+      });
+    } catch (error) {
+      error.draftOutcome = error.writeOutcome || 'unknown';
+      throw error;
+    }
     return sendJson(res, 200, result);
   }
 
@@ -483,7 +496,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Connection', 'close');
       res.once('finish', () => req.destroy());
     }
-    sendJson(res, error.status || 500, { error: error.message || '服务暂时不可用', details: error.details });
+    sendJson(res, error.status || 500, { error: error.message || '服务暂时不可用', details: error.details, draftOutcome: error.draftOutcome });
   }
 });
 

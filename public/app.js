@@ -383,21 +383,29 @@ function updatePublishRecovery() {
   const recovery = $('#publishRecovery');
   recovery.hidden = !pendingWechatDraft;
   if (pendingWechatDraft) {
-    $('#publishRecoveryDetail').textContent = `《${pendingWechatDraft.title}》已保存为公众号草稿，但后续发布未确认。请先到公众号后台核对并继续处理；再次新建会产生另一份草稿。`;
-    $('#publishRecoveryId').textContent = pendingWechatDraft.mediaId;
+    $('#publishRecoveryTitle').textContent = pendingWechatDraft.unknown ? '草稿创建结果待核对' : '公众号草稿已创建';
+    $('#publishRecoveryDetail').textContent = pendingWechatDraft.unknown
+      ? `《${pendingWechatDraft.title}》已发出创建草稿请求，但结果尚未确认。请先到公众号后台核对；再次新建可能产生重复草稿。`
+      : `《${pendingWechatDraft.title}》已保存为公众号草稿，但后续发布未确认。请先到公众号后台核对并继续处理；再次新建会产生另一份草稿。`;
+    $('#publishRecoveryId').textContent = pendingWechatDraft.mediaId || '尚未取得';
   }
   const button = $('#confirmPublishButton');
   button.disabled = Boolean(activePublishOperation || pendingWechatDraft);
   button.setAttribute('aria-busy', String(Boolean(activePublishOperation)));
-  if (!activePublishOperation) button.textContent = pendingWechatDraft ? '草稿已创建，请先核对' : '保存到公众号草稿';
+  if (!activePublishOperation) button.textContent = pendingWechatDraft ? (pendingWechatDraft.unknown ? '结果未确认，请先核对' : '草稿已创建，请先核对') : '保存到公众号草稿';
   $('#newWechatDraft').disabled = Boolean(activePublishOperation);
 }
 
-function rememberCreatedDraft(operation, focus = false) {
-  if (!operation.draftMediaId) return;
-  pendingWechatDraft = { mediaId: operation.draftMediaId, title: operation.title };
+function rememberDraftState(operation, focus = false) {
+  if (operation.draftMediaId) {
+    pendingWechatDraft = { mediaId: operation.draftMediaId, title: operation.title, operation };
+  } else if (operation.draftRequestStarted && operation.draftOutcome !== 'not_created') {
+    pendingWechatDraft = { mediaId: null, title: operation.title, unknown: true, operation };
+  } else if (pendingWechatDraft?.operation === operation) {
+    pendingWechatDraft = null;
+  } else return;
   updatePublishRecovery();
-  if (focus && $('#publishModal').open) $('#publishRecoveryTitle').focus();
+  if (focus && pendingWechatDraft && $('#publishModal').open) $('#publishRecoveryTitle').focus();
 }
 
 
@@ -405,7 +413,7 @@ function cancelPublishOperation() {
   const operation = activePublishOperation;
   if (!operation || operation.finished || operation.cancelled) return;
   operation.cancelled = true;
-  rememberCreatedDraft(operation);
+  rememberDraftState(operation);
   operation.controller.abort();
   toast('已停止后续操作；已发出的请求请到公众号核对结果', 'error');
 }
@@ -434,10 +442,14 @@ async function publishToWechat(event) {
   };
   operation.title = article.title;
   try {
+    const draftBody = JSON.stringify(article);
+    operation.draftRequestStarted = true;
+    operation.draftOutcome = 'unknown';
     const draftResponse = await fetch('/api/wechat/draft', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(article), signal: operation.controller.signal
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: draftBody, signal: operation.controller.signal
     });
     const draft = await draftResponse.json();
+    if (!draftResponse.ok && draft?.draftOutcome === 'not_created') operation.draftOutcome = 'not_created';
     if (draftResponse.ok && typeof draft?.media_id === 'string' && draft.media_id.trim()) operation.draftMediaId = draft.media_id;
     ensureCurrent();
     if (!draftResponse.ok) throw new Error(draft.error);
@@ -455,7 +467,7 @@ async function publishToWechat(event) {
     operation.finished = true;
     $('#publishModal').close();
   } catch (error) {
-    if (operation.draftMediaId) rememberCreatedDraft(operation, !operation.cancelled);
+    rememberDraftState(operation, !operation.cancelled);
     if (error.name === 'AbortError' || operation.cancelled) cancelPublishOperation();
     else toast(operation.draftMediaId ? `草稿已创建，后续发布未确认：${error.message || '连接中断'}。请先到公众号核对。` : error.message || '保存失败，请检查公众号配置', 'error');
   } finally {
