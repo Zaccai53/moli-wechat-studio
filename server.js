@@ -10,6 +10,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const ALLOWED_IMPORT_HOST = 'mp.weixin.qq.com';
 const UPSTREAM_TIMEOUT_MS = 15000;
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const BODY_TIMEOUT_MS = 15000;
 
 const mime = {
@@ -42,6 +43,36 @@ async function fetchJsonWithTimeout(url, options = {}) {
     throw error;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+async function readImportBytes(response) {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  let complete = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { complete = true; break; }
+      size += value.byteLength;
+      if (size > MAX_IMPORT_BYTES) {
+        const error = new Error('原文内容过大（最多 10 MiB），已停止读取');
+        error.status = 502;
+        throw error;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
+  } finally {
+    if (!complete) {
+      try { await reader.cancel(); } catch { /* Preserve the read/size error. */ }
+    }
+    reader.releaseLock();
   }
 }
 
@@ -85,7 +116,7 @@ async function fetchAllowedImport(initialUrl) {
         error.status = 502;
         throw error;
       }
-      const bytes = await response.arrayBuffer();
+      const bytes = await readImportBytes(response);
       let html;
       try { html = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
       catch {

@@ -12,7 +12,7 @@ function redirect(location, onCancel) {
   return { status: 302, headers: new Headers(location ? { location } : {}), body: { cancel: onCancel } };
 }
 function success(extra = {}) {
-  return { status: 200, ok: true, url: ARTICLE, arrayBuffer: async () => Buffer.from('fixture HTML'), ...extra };
+  return { status: 200, ok: true, url: ARTICLE, body: new Response('fixture HTML').body, ...extra };
 }
 
 test('a redirect body is cancelled before requesting the next hop', async t => {
@@ -67,7 +67,7 @@ test('invalid final URL aborts an unread body without consuming the body', async
   let bodyCalls = 0;
   replaceFetch(t, async (_url, options) => {
     signal = options.signal;
-    return success({ url: 'https://example.invalid/private', arrayBuffer: async () => { bodyCalls++; } });
+    return success({ url: 'https://example.invalid/private', body: { getReader() { bodyCalls++; throw new Error('unexpected body read'); } } });
   });
   await assert.rejects(fetchAllowedImport(ARTICLE), /未授权域名/);
   assert.equal(bodyCalls, 0);
@@ -79,7 +79,7 @@ test('body-consumption failures retain their cause and abort remaining work', as
   let signal;
   replaceFetch(t, async (_url, options) => {
     signal = options.signal;
-    return success({ arrayBuffer: async () => { throw failure; } });
+    return success({ body: new ReadableStream({ start(controller) { controller.error(failure); } }) });
   });
   await assert.rejects(fetchAllowedImport(ARTICLE), error => error === failure);
   assert.equal(signal.aborted, true);

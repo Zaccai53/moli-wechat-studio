@@ -26,7 +26,7 @@ function mockServer({ host = '127.0.0.1', onUpstream = () => {}, respond = () =>
         return { ok: true, status: 200, async json() { return result; } };
       }
       if (url.hostname === 'mp.weixin.qq.com') {
-        return { ok: true, status: 200, url: url.href, async text() { return '<div id="js_content">合成文章</div>'; }, async arrayBuffer() { return Buffer.from('<div id="js_content">合成文章</div>'); } };
+        return { ok: true, status: 200, url: url.href, body: new Response('<div id="js_content">合成文章</div>').body, async text() { return '<div id="js_content">合成文章</div>'; }, async arrayBuffer() { return Buffer.from('<div id="js_content">合成文章</div>'); } };
       }
       throw new Error('Unexpected upstream URL in synthetic test');
     },
