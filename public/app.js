@@ -694,9 +694,35 @@ $('#draftList').addEventListener('click', async event => {
 document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveLocalDraft(); }
 });
-document.addEventListener('click', event => {
-  if (window.innerWidth <= 1180 && event.target.closest('.preview-header')) $('.style-panel').classList.toggle('open');
+const stylePanel = $('#stylePanel'), styleToggle = $('#styleToggle');
+const narrowStylePanel = window.matchMedia('(max-width: 1180px)');
+function setStylePanelOpen(open, { restoreFocus = false } = {}) {
+  const narrow = narrowStylePanel.matches;
+  stylePanel.classList.toggle('open', narrow && open);
+  stylePanel.inert = narrow && !open;
+  styleToggle.setAttribute('aria-expanded', String(!narrow || open));
+  if (restoreFocus && narrow) styleToggle.focus({ preventScroll: true });
+}
+function syncStylePanel() {
+  const focusedInPanel = stylePanel.contains(document.activeElement);
+  setStylePanelOpen(false, { restoreFocus: focusedInPanel });
+}
+styleToggle.addEventListener('click', () => {
+  if (!narrowStylePanel.matches) return;
+  const open = !stylePanel.classList.contains('open');
+  setStylePanelOpen(open);
+  if (open) $('#resetStyleButton').focus({ preventScroll: true });
 });
+$('#closeStylePanel').addEventListener('click', () => setStylePanelOpen(false, { restoreFocus: true }));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && narrowStylePanel.matches && stylePanel.classList.contains('open')
+    && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    setStylePanelOpen(false, { restoreFocus: true });
+  }
+});
+narrowStylePanel.addEventListener('change', syncStylePanel);
+syncStylePanel();
 
 const editorInitialized = (async () => {
   const restoredDocument = await localStore.readDocument();
