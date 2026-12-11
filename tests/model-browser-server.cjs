@@ -43,13 +43,18 @@ function createServer(){return http.createServer(async(req,res)=>{
    res.statusCode=valid?200:400;res.setHeader('Content-Type','application/json');
    return res.end(JSON.stringify(valid?{data:[{text:'合成荐语：理解明确空值与协作实践。'}]}:{error:'required conversation:null missing or deprecated field present'}));
   }
-  const note=body.includes('第二篇')?'第二篇合成荐语：认识另一种可能。':'合成荐语：一起探索协作的新可能。';
+  const encoding=url.searchParams.get('encoding');
+  const note=encoding?(encoding==='surrogate'?'编码合成\ud800荐语':encoding==='replacement'?'编码合成�荐语':encoding==='bom'?'编码合成😀荐语':'编码合成#荐语')
+   :body.includes('第二篇')?'第二篇合成荐语：认识另一种可能。':'合成荐语：一起探索协作的新可能。';
   let result={choices:[{message:{content:note},finish_reason:'stop'}]};
   if(url.pathname.endsWith('/responses'))result={status:'completed',output:[{type:'message',content:[{type:'output_text',text:note}]}]};
   if(url.pathname.endsWith('/messages'))result={content:[{type:'text',text:note}],stop_reason:'end_turn'};
   if(url.pathname.endsWith(':generateContent'))result={candidates:[{finishReason:'STOP',content:{parts:[{text:note}]}}]};
   if(url.pathname==='/write')result={data:[{text:note}]};
-  res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(result));
+  let encoded=Buffer.from(JSON.stringify(result));
+  if(encoding==='invalid'){const at=encoded.indexOf(35);if(at<0)throw Error('missing encoding fixture marker');encoded[at]=0xff;}
+  if(encoding==='bom')encoded=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),encoded]);
+  res.setHeader('Content-Type','application/json');return res.end(encoded);
  }
  if(url.pathname==='/host'){
   let html=fs.readFileSync(path.join(root,'tests/extension-fixture.html'),'utf8');

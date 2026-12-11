@@ -131,6 +131,10 @@
     if (typeof text !== 'string' || !text.trim()) throw new ModelError('响应中没有荐语文字，请检查协议或响应路径');
     text=text.trim();
     if (text.length > 120) throw new ModelError('模型返回超过 120 字，当前荐语已保留；请调整模型参数后重试');
+    for (const character of text) {
+      const point=character.codePointAt(0);
+      if (point>=0xd800 && point<=0xdfff) throw new ModelError('荐语包含不完整的 Unicode 字符，当前荐语已保留；请检查接口输出');
+    }
     return text;
   }
   async function readJson(response) {
@@ -141,7 +145,9 @@
       while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>524288)throw new ModelError('模型响应过大，已停止读取');chunks.push(value);}
     } catch(error){await reader.cancel().catch(()=>{});throw error;}
     const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-    try{return JSON.parse(new TextDecoder().decode(bytes));}catch{throw new ModelError('接口返回的不是 JSON，请检查地址和非流式设置');}
+    let json;
+    try{json=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new ModelError('模型响应含无效 UTF-8 字节，当前荐语已保留；请检查接口或中转的响应编码');}
+    try{return JSON.parse(json);}catch{throw new ModelError('接口返回的不是 JSON，请检查地址和非流式设置');}
   }
   function createService({vault,fetch:fetcher,hasPermission,timeoutMs=25000,revisionFactory=()=>globalThis.crypto?.randomUUID?.() || (typeof require === 'function' ? require('node:crypto').randomUUID() : null)}) {
     let queue=Promise.resolve();
