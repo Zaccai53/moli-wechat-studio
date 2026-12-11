@@ -630,7 +630,9 @@ async function exportLocalData() {
   const url = URL.createObjectURL(new Blob([JSON.stringify({ ...result.data, currentPage }, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `墨流本地备份-${new Date().toISOString().slice(0, 10)}.json`;
+  const date = new Date();
+  const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  link.download = `墨流本地备份-${day}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('已导出本地记录及点击导出时的本页内容；之后的新修改需重新导出');
