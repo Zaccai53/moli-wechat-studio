@@ -45,7 +45,7 @@ test('server-side import bounds every upstream request', async t => {
       ok: true,
       url: 'https://mp.weixin.qq.com/s/example',
       headers: new Headers(),
-      text: async () => '<div id="js_content">article</div>'
+      arrayBuffer: async () => Buffer.from('<div id="js_content">article</div>')
     };
   };
 
@@ -59,9 +59,9 @@ test('local HTTP import returns a complete cleaned article and serves the shared
   const originalFetch = global.fetch;
   global.fetch = async () => ({
     status: 200, ok: true, url: 'https://mp.weixin.qq.com/s/synthetic',
-    text: async () => '<meta property="og:title" content="合成文章"><div id="js_content">'
+    arrayBuffer: async () => Buffer.from('<meta property="og:title" content="合成文章"><div id="js_content">'
       + '<div><p>第一段</p></div><p style="position:fixed;color:#123456">第二段</p>'
-      + '<svg><script>alert(1)</script></svg></div>'
+      + '<svg><script>alert(1)</script></svg></div>')
   });
   t.after(() => { global.fetch = originalFetch; });
   const running = startServer(0);

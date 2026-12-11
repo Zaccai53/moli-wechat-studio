@@ -20,7 +20,7 @@ async function localServer(t) {
   global.fetch = async () => {
     upstream += 1;
     return { status: 200, ok: true, url: 'https://mp.weixin.qq.com/s/fixture',
-      text: async () => '<div id="js_content">合成正文</div>' };
+      arrayBuffer: async () => Buffer.from('<div id="js_content">合成正文</div>') };
   };
   t.after(() => { global.fetch = original; });
   return { port: running.address().port, upstream: () => upstream };

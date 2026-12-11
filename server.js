@@ -85,7 +85,14 @@ async function fetchAllowedImport(initialUrl) {
         error.status = 502;
         throw error;
       }
-      const html = await response.text();
+      const bytes = await response.arrayBuffer();
+      let html;
+      try { html = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch {
+        const error = new Error('原文编码无效，未导入；请检查原文后重试');
+        error.status = 502;
+        throw error;
+      }
       return { response, finalUrl, html };
     }
     throw new Error('原文跳转处理失败');

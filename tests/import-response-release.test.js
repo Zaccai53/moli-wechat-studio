@@ -12,7 +12,7 @@ function redirect(location, onCancel) {
   return { status: 302, headers: new Headers(location ? { location } : {}), body: { cancel: onCancel } };
 }
 function success(extra = {}) {
-  return { status: 200, ok: true, url: ARTICLE, text: async () => 'fixture HTML', ...extra };
+  return { status: 200, ok: true, url: ARTICLE, arrayBuffer: async () => Buffer.from('fixture HTML'), ...extra };
 }
 
 test('a redirect body is cancelled before requesting the next hop', async t => {
@@ -62,24 +62,24 @@ test('redirect-limit failure releases all six returned bodies', async t => {
   assert.equal(cancelled, 6);
 });
 
-test('invalid final URL aborts an unread body without consuming text', async t => {
+test('invalid final URL aborts an unread body without consuming the body', async t => {
   let signal;
-  let textCalls = 0;
+  let bodyCalls = 0;
   replaceFetch(t, async (_url, options) => {
     signal = options.signal;
-    return success({ url: 'https://example.invalid/private', text: async () => { textCalls++; } });
+    return success({ url: 'https://example.invalid/private', arrayBuffer: async () => { bodyCalls++; } });
   });
   await assert.rejects(fetchAllowedImport(ARTICLE), /未授权域名/);
-  assert.equal(textCalls, 0);
+  assert.equal(bodyCalls, 0);
   assert.equal(signal.aborted, true);
 });
 
-test('text-consumption failures retain their cause and abort remaining work', async t => {
+test('body-consumption failures retain their cause and abort remaining work', async t => {
   const failure = new Error('synthetic body failure');
   let signal;
   replaceFetch(t, async (_url, options) => {
     signal = options.signal;
-    return success({ text: async () => { throw failure; } });
+    return success({ arrayBuffer: async () => { throw failure; } });
   });
   await assert.rejects(fetchAllowedImport(ARTICLE), error => error === failure);
   assert.equal(signal.aborted, true);
