@@ -210,6 +210,15 @@
         <span class="connection-dot"></span>
         <div><b id="connectionTitle">正在检查连接…</b><small id="connectionDetail">读取服务端状态</small></div>
       </div>
+      <section class="publish-recovery" id="publishRecovery" aria-labelledby="publishRecoveryTitle" hidden>
+        <h3 id="publishRecoveryTitle" tabindex="-1">公众号草稿已创建</h3>
+        <p id="publishRecoveryDetail" role="status"></p>
+        <p class="publish-recovery-id">草稿标识：<code id="publishRecoveryId"></code></p>
+        <div class="publish-recovery-actions">
+          <a class="button button-ghost" href="https://mp.weixin.qq.com/" target="_blank" rel="noopener noreferrer">打开公众号后台</a>
+          <button class="button button-ghost" id="newWechatDraft" type="button">另建一份草稿</button>
+        </div>
+      </section>
       <label class="field-label" for="thumbMediaId">封面素材 Media ID</label>
       <input id="thumbMediaId" type="text" placeholder="公众号后台永久素材的 media_id" required>
       <div class="modal-row">

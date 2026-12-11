@@ -4,7 +4,8 @@
 })(globalThis, function buildPublishFlowTests() {
   const names = ['close valid form', 'cancel valid form', 'close incomplete form', 'cancel event',
     'draft only', 'explicit publish', 'cancel pending draft', 'cancel pending publish', 'duplicate submit',
-    'late checkbox change', 'missing draft id', 'write after repost', 'frozen article', 'missing submitter', 'draft error', 'revoked publish choice'];
+    'late checkbox change', 'missing draft id', 'write after repost', 'frozen article', 'missing submitter', 'draft error', 'revoked publish choice', 'publish error', 'publish network failure', 'publish JSON failure',
+    'repeat after publish error', 'reopen after publish error', 'new draft after publish error', 'changed article after publish error', 'cancel known draft reopened'];
   const $ = selector => document.querySelector(selector);
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const input = (selector, value) => { $(selector).value = value; $(selector).dispatchEvent(new Event('input', { bubbles: true })); };
@@ -21,7 +22,8 @@
     const requests = [];
     let releaseDraft; let releasePublish;
     const heldDraft = ['cancel pending draft', 'duplicate submit', 'late checkbox change', 'frozen article', 'revoked publish choice'].includes(name);
-    const heldPublish = name === 'cancel pending publish';
+    const heldPublish = ['cancel pending publish', 'cancel known draft reopened'].includes(name);
+    const publishFailure = ['publish error', 'publish network failure', 'publish JSON failure', 'repeat after publish error', 'reopen after publish error', 'new draft after publish error', 'changed article after publish error'].includes(name);
     window.fetch = async (url, options = {}) => {
       const record = { url, payload: options.body ? JSON.parse(options.body) : null, signal: options.signal };
       requests.push(record);
@@ -35,6 +37,11 @@
       }
       if (url === '/api/wechat/publish') {
         if (heldPublish) await new Promise(resolve => { releasePublish = resolve; });
+        if (publishFailure) {
+          if (name === 'publish network failure') throw new TypeError('Synthetic publish network failure');
+          if (name === 'publish JSON failure') return { ok: true, json: async () => { throw new SyntaxError('Synthetic malformed publish reply'); } };
+          return { ok: false, json: async () => ({ error: '合成发布失败' }) };
+        }
         return { ok: true, json: async () => ({ publish_id: 'synthetic-publish' }) };
       }
       throw new Error('Fixture disallows unknown requests');
@@ -71,7 +78,7 @@
         await until(() => !!releasePublish, 'publish request was not held');
         $('#publishModal [data-close-modal]').click(); releasePublish();
       }
-      await until(() => !$('#confirmPublishButton').disabled, 'operation did not settle');
+      await until(() => !$('#confirmPublishButton').disabled || $('#confirmPublishButton').getAttribute('aria-busy') === 'false', 'operation did not settle');
     }
     const closeOnly = ['close valid form', 'cancel valid form', 'close incomplete form', 'cancel event', 'missing submitter'].includes(name);
     if (closeOnly) {
@@ -79,10 +86,10 @@
       if (name !== 'missing submitter') assert(!$('#publishModal').open, 'close action was blocked by validation');
     } else {
       assert(draftCalls().length === 1, 'duplicate draft creation');
-      const shouldPublish = ['explicit publish', 'duplicate submit', 'cancel pending publish'].includes(name);
+      const shouldPublish = publishFailure || ['explicit publish', 'duplicate submit', 'cancel pending publish', 'cancel known draft reopened'].includes(name);
       assert(publishCalls().length === (shouldPublish ? 1 : 0), 'unexpected follow-up publishing');
     }
-    if (name.startsWith('cancel pending')) {
+    if (name.startsWith('cancel pending') || name === 'cancel known draft reopened') {
       assert(requests.filter(record => record.signal).every(record => record.signal.aborted), 'cancellation did not abort request signals');
       assert(!$('#publishModal').open && $('#toastRegion').textContent.includes('已发出的请求请到公众号核对'), 'cancellation scope was not explained');
       assert(!$('#toastRegion').textContent.includes('已提交发布') && !$('#toastRegion').textContent.includes('已保存到公众号草稿箱'), 'late response reported success after cancellation');
@@ -91,6 +98,34 @@
     if (name === 'draft error') assert($('#toastRegion').textContent.includes('合成草稿失败') && $('#publishModal').open, 'native failure was hidden');
     if (name === 'write after repost') assert(draftCalls()[0].payload.sourceUrl === '', 'new writing retained the old repost source');
     if (name === 'frozen article') assert(draftCalls()[0].payload.title === '合成待提交文章' && !draftCalls()[0].payload.content.includes('后来修改'), 'submitted article changed during the request');
+    if (publishFailure || name === 'cancel known draft reopened') {
+      assert($('#publishRecovery')?.hidden === false, 'known draft receipt was not retained');
+      assert($('#publishRecoveryDetail').textContent.includes('合成待提交文章') && $('#publishRecoveryId').textContent === 'synthetic-draft', 'receipt lost its original title or ID');
+      assert($('#confirmPublishButton').disabled, 'normal submit remained available after a known draft');
+      if (name === 'changed article after publish error') {
+        input('#markdownInput', '# 后来的文章');
+        assert($('#publishRecoveryDetail').textContent.includes('合成待提交文章'), 'receipt was relabelled as the new article');
+      }
+      if (name === 'repeat after publish error') {
+        $('#publishForm').requestSubmit($('#confirmPublishButton'));
+        await Promise.resolve();
+        assert(draftCalls().length === 1 && publishCalls().length === 1, 'retry silently created or published again');
+      }
+      if (name === 'reopen after publish error' || name === 'cancel known draft reopened') {
+        if ($('#publishModal').open) $('#publishModal [data-close-modal]').click();
+        $('#publishButton').click();
+        assert(!$('#publishRecovery').hidden && $('#confirmPublishButton').disabled, 'reopening discarded the known draft');
+        assert(draftCalls().length === 1 && publishCalls().length === 1, 'reopening repeated a remote write');
+      }
+      if (name === 'new draft after publish error') {
+        $('#newWechatDraft').click();
+        assert($('#publishRecovery').hidden && !$('#confirmPublishButton').disabled, 'explicit new-draft choice did not restore the form');
+        assert(draftCalls().length === 1, 'new-draft choice submitted before confirmation');
+        $('#publishNow').checked = false; $('#confirmPublishButton').click();
+        await until(() => !$('#confirmPublishButton').disabled, 'new draft did not settle');
+        assert(draftCalls().length === 2 && publishCalls().length === 1 && !$('#publishModal').open, 'explicit new draft did not create exactly one separate draft');
+      }
+    }
     assert(moliTestErrors.length === 0, `uncaught errors: ${moliTestErrors.join('; ')}`);
     return { name, passed: true, requests: requests.map(({ url, payload, signal }) => ({ url, payload, aborted: signal?.aborted || false })),
       modalOpen: $('#publishModal').open, toasts: $('#toastRegion').textContent };

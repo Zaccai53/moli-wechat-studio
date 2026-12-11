@@ -377,11 +377,35 @@ async function checkConnection() {
 }
 
 let activePublishOperation = null;
+let pendingWechatDraft = null;
+
+function updatePublishRecovery() {
+  const recovery = $('#publishRecovery');
+  recovery.hidden = !pendingWechatDraft;
+  if (pendingWechatDraft) {
+    $('#publishRecoveryDetail').textContent = `《${pendingWechatDraft.title}》已保存为公众号草稿，但后续发布未确认。请先到公众号后台核对并继续处理；再次新建会产生另一份草稿。`;
+    $('#publishRecoveryId').textContent = pendingWechatDraft.mediaId;
+  }
+  const button = $('#confirmPublishButton');
+  button.disabled = Boolean(activePublishOperation || pendingWechatDraft);
+  button.setAttribute('aria-busy', String(Boolean(activePublishOperation)));
+  if (!activePublishOperation) button.textContent = pendingWechatDraft ? '草稿已创建，请先核对' : '保存到公众号草稿';
+  $('#newWechatDraft').disabled = Boolean(activePublishOperation);
+}
+
+function rememberCreatedDraft(operation, focus = false) {
+  if (!operation.draftMediaId) return;
+  pendingWechatDraft = { mediaId: operation.draftMediaId, title: operation.title };
+  updatePublishRecovery();
+  if (focus && $('#publishModal').open) $('#publishRecoveryTitle').focus();
+}
+
 
 function cancelPublishOperation() {
   const operation = activePublishOperation;
   if (!operation || operation.finished || operation.cancelled) return;
   operation.cancelled = true;
+  rememberCreatedDraft(operation);
   operation.controller.abort();
   toast('已停止后续操作；已发出的请求请到公众号核对结果', 'error');
 }
@@ -389,9 +413,10 @@ function cancelPublishOperation() {
 async function publishToWechat(event) {
   event.preventDefault();
   const button = $('#confirmPublishButton');
-  if (event.submitter !== button || button.disabled || activePublishOperation) return;
+  if (event.submitter !== button || button.disabled || activePublishOperation || pendingWechatDraft) return;
   const operation = { controller: new AbortController(), cancelled: false, finished: false };
   activePublishOperation = operation;
+  updatePublishRecovery();
   const publishNow = $('#publishNow').checked;
   const ensureCurrent = () => {
     if (operation.cancelled || !$('#publishModal').open) throw new DOMException('Operation cancelled', 'AbortError');
@@ -407,11 +432,13 @@ async function publishToWechat(event) {
     thumbMediaId: $('#thumbMediaId').value.trim(),
     openComment: $('#openComment').checked
   };
+  operation.title = article.title;
   try {
     const draftResponse = await fetch('/api/wechat/draft', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(article), signal: operation.controller.signal
     });
     const draft = await draftResponse.json();
+    if (draftResponse.ok && typeof draft?.media_id === 'string' && draft.media_id.trim()) operation.draftMediaId = draft.media_id;
     ensureCurrent();
     if (!draftResponse.ok) throw new Error(draft.error);
     if (typeof draft?.media_id !== 'string' || !draft.media_id.trim()) throw new Error('未收到草稿标识，请到公众号核对结果');
@@ -428,12 +455,12 @@ async function publishToWechat(event) {
     operation.finished = true;
     $('#publishModal').close();
   } catch (error) {
+    if (operation.draftMediaId) rememberCreatedDraft(operation, !operation.cancelled);
     if (error.name === 'AbortError' || operation.cancelled) cancelPublishOperation();
-    else toast(error.message || '保存失败，请检查公众号配置', 'error');
+    else toast(operation.draftMediaId ? `草稿已创建，后续发布未确认：${error.message || '连接中断'}。请先到公众号核对。` : error.message || '保存失败，请检查公众号配置', 'error');
   } finally {
     if (activePublishOperation === operation) activePublishOperation = null;
-    button.disabled = false;
-    button.textContent = '保存到公众号草稿';
+    updatePublishRecovery();
   }
 }
 
@@ -599,6 +626,12 @@ $('#resetStyleButton').addEventListener('click', () => {
 $('#copyButton').addEventListener('click', copyRichText);
 $('#publishButton').addEventListener('click', () => { $('#publishModal').showModal(); checkConnection(); });
 $('#publishForm').addEventListener('submit', publishToWechat);
+$('#newWechatDraft').addEventListener('click', () => {
+  if (activePublishOperation) return;
+  pendingWechatDraft = null;
+  updatePublishRecovery();
+  $('#confirmPublishButton').focus();
+});
 $('#settingsButton').addEventListener('click', () => $('#settingsModal').showModal());
 $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
