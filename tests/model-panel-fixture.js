@@ -12,6 +12,17 @@
   ['encoding: valid replacement character','messages','replacement','generate'],
  ];
  names.push(...encodingCases.map(item=>item[0]));
+ const structureCases=[
+  ...['chat','responses','messages','gemini'].map(protocol=>[`structure: selected text ${protocol}`,protocol,'bad-text','generate']),
+  ...['chat','responses','messages','gemini'].map(protocol=>[`structure: malformed container ${protocol}`,protocol,'bad-container','generate']),
+  ['structure: automatic action keeps existing note','chat','bad-text','auto'],
+  ['structure: invalid connection test','chat','bad-text','test'],
+  ['structure: continued input has no invalid candidate','chat','bad-text','candidate'],
+  ['structure: valid responses metadata','responses','valid-parts','generate'],
+  ['structure: valid gemini non-text parts','gemini','valid-parts','generate'],
+  ['structure: custom root string','custom','root-string','generate'],
+ ];
+ names.push(...structureCases.map(item=>item[0]));
  const $=selector=>document.querySelector(selector),assert=(value,message)=>{if(!value)throw Error(message);};
  const input=(selector,value)=>{$(selector).value=value;$(selector).dispatchEvent(new Event('input',{bubbles:true}));};
  async function until(predicate){const end=Date.now()+6000;while(!predicate()){if(Date.now()>end)throw Error('model UI did not settle');await new Promise(resolve=>setTimeout(resolve,10));}}
@@ -168,6 +179,22 @@
     assert($('#noteCandidate').hidden,'invalid encoding was offered as a candidate');
     if(action==='auto')assert(state.actions.find(x=>x.action==='SEARCH_NATIVE_REPOST').payload.note==='原有默认荐语','automatic fallback used corrupt text');
    }else assert($('#note').value===(mode==='bom'?'编码合成😀荐语':'编码合成�荐语'),'valid Unicode was changed or rejected');
+  }
+  const structureCase=structureCases.find(item=>item[0]===name);
+  if(structureCase){
+   const [,protocol,mode,action]=structureCase;
+   await connect(protocol,{'#modelEndpoint':location.origin+(protocol==='custom'?'/write':'/v1')+'?structure='+mode,'#modelResponsePath':protocol==='custom'?'':'/data/0/text'});
+   if(action==='test'){$('#testModel').click();await new Promise(resolve=>requestAnimationFrame(resolve));await until(()=>!$('#testModel').disabled);}
+   else if(action==='auto'){$('#searchNativeButton').click();await until(()=>state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'));}
+   else if(action==='candidate'){state.hold=true;$('#generateNote').click();await until(()=>state.release);input('#note','本次继续编辑的荐语');state.release();await until(()=>!$('#generateNote').disabled);}
+   else await generate();
+   assert(state.calls.length===1,'structure check retried the model');
+   if(mode.startsWith('bad-')){
+    assert($('#modelStatus').textContent.includes('响应结构')&&!$('#modelStatus').textContent.includes('无法连接'),'bad structure was accepted or misreported as a network failure');
+    assert($('#note').value===(action==='candidate'?'本次继续编辑的荐语':'原有默认荐语'),'bad structure replaced current input');
+    assert($('#noteCandidate').hidden,'bad text was offered as a candidate');
+    if(action==='auto')assert(state.actions.find(x=>x.action==='SEARCH_NATIVE_REPOST').payload.note==='原有默认荐语','automatic fallback used bad text');
+   }else assert($('#note').value===(mode==='root-string'?'根字符串合成荐语':'结构合成荐语'),'valid selected text was rejected or changed');
   }
   assert(state.errors.length===0,'uncaught model error: '+state.errors.join(';'));
   return {name,passed:true,note:$('#note').value,status:$('#modelStatus').textContent,modelRequests:state.calls.map(x=>({path:x.path,model:x.model})),actions:state.actions.map(x=>({action:x.action,note:x.payload?.note})),defaultNote:state.settings.moliSettings.note};

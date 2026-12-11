@@ -51,6 +51,24 @@ function createServer(){return http.createServer(async(req,res)=>{
   if(url.pathname.endsWith('/messages'))result={content:[{type:'text',text:note}],stop_reason:'end_turn'};
   if(url.pathname.endsWith(':generateContent'))result={candidates:[{finishReason:'STOP',content:{parts:[{text:note}]}}]};
   if(url.pathname==='/write')result={data:[{text:note}]};
+  const structure=url.searchParams.get('structure');
+  if(structure==='bad-text'){
+   result={choices:[{finish_reason:'stop',message:{content:[{type:'text',text:{value:'wrong'}},{type:'text',text:'尾部'}]}}]};
+   if(url.pathname.endsWith('/responses'))result={status:'completed',output:[{type:'message',content:[{type:'output_text',text:42},{type:'output_text',text:'尾部'}]}]};
+   if(url.pathname.endsWith('/messages'))result={stop_reason:'end_turn',content:[{type:'text',text:false},{type:'text',text:'尾部'}]};
+   if(url.pathname.endsWith(':generateContent'))result={candidates:[{finishReason:'STOP',content:{parts:[{text:{value:'wrong'}},{text:'尾部'}]}}]};
+  }
+  if(structure==='bad-container'){
+   result={choices:[{message:{content:[null,{type:'text',text:'尾部'}]}}]};
+   if(url.pathname.endsWith('/responses'))result={status:'completed',output:{}};
+   if(url.pathname.endsWith('/messages'))result={stop_reason:'end_turn',content:{}};
+   if(url.pathname.endsWith(':generateContent'))result={candidates:[{finishReason:'STOP',content:{parts:'wrong'}}]};
+  }
+  if(structure==='valid-parts'){
+   if(url.pathname.endsWith('/responses'))result={status:'completed',output_text:{unused:true},output:[{type:'reasoning',content:'unselected'},{type:'web_search_call',status:'completed'},{type:'message',content:[{type:'output_text',text:'结构合成荐语'}]}]};
+   if(url.pathname.endsWith(':generateContent'))result={candidates:[{finishReason:'STOP',content:{parts:[{thought:true,text:{unused:true}},{inlineData:{mimeType:'synthetic'}},{text:'结构合成荐语'}]}}]};
+  }
+  if(structure==='root-string')result='根字符串合成荐语';
   let encoded=Buffer.from(JSON.stringify(result));
   if(encoding==='invalid'){const at=encoded.indexOf(35);if(at<0)throw Error('missing encoding fixture marker');encoded[at]=0xff;}
   if(encoding==='bom')encoded=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),encoded]);
