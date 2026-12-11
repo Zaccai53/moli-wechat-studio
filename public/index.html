@@ -241,7 +241,10 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
       <button class="modal-close" data-close-modal aria-label="关闭">×</button>
       <span class="modal-kicker">LOCAL DRAFTS</span>
       <h2>本地草稿</h2>
-      <button class="button button-ghost" id="exportLocalButton" type="button">导出本地备份</button>
+      <div class="draft-actions">
+        <button class="button button-primary" id="saveLocalDraftButton" type="button">保存当前为草稿</button>
+        <button class="button button-ghost" id="exportLocalButton" type="button">导出本地备份</button>
+      </div>
       <div class="draft-list" id="draftList"></div>
     </div>
   </dialog>

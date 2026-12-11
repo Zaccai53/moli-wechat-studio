@@ -45,6 +45,7 @@ let replaceCurrentAll = false;
 let editorReady = false;
 let draftsSession = 0;
 let restoringDraft = false;
+let localDraftSave = null;
 let conflictActionInFlight = false;
 const editCounts = { mode: 0, theme: 0, rhythm: 0, fontSize: 0, contentWidth: 0 };
 let acknowledgedEdits = { ...editCounts };
@@ -423,15 +424,41 @@ async function publishToWechat(event) {
   }
 }
 
+function updateDraftActions() {
+  const busy = Boolean(localDraftSave) || restoringDraft;
+  $('#saveLocalDraftButton').disabled = busy;
+  $$('#draftList [data-draft-id]').forEach(button => { button.disabled = busy; });
+}
+
 async function saveLocalDraft() {
-  if (!editorReady) return;
+  if (!editorReady || restoringDraft) return;
+  if (localDraftSave) return localDraftSave;
   const snapshot = documentSnapshot(), title = articleTitle.textContent;
-  const current = await persistCurrent();
-  const result = await localStore.saveDraft(snapshot, title);
-  if (!result.ok) { toast(result.error, 'error'); return; }
-  if (current.conflict) { toast('草稿快照已保存；文章冲突仍待选择'); return; }
-  if (!current.ok) { toast('草稿快照已保存；自动保存失败，请保留页面并备份', 'error'); return; }
-  toast(result.recovered ? '已保存本地草稿，异常原始数据已另存备份' : '已保存到本地草稿');
+  const button = $('#saveLocalDraftButton'), label = button.textContent;
+  const restoreFocus = document.activeElement === button;
+  localDraftSave = (async () => {
+    try {
+      const current = await persistCurrent();
+      const result = await localStore.saveDraft(snapshot, title);
+      if (!result.ok) { toast(result.error, 'error'); return; }
+      if ($('#draftsModal').open) await showDrafts();
+      if (current.conflict) { toast('草稿快照已保存；文章冲突仍待选择'); return; }
+      if (!current.ok) { toast('草稿快照已保存；自动保存失败，请保留页面并备份', 'error'); return; }
+      toast(result.recovered ? '已保存本地草稿，异常原始数据已另存备份' : '已保存到本地草稿');
+    } catch {
+      toast('草稿暂时无法保存，请保留页面并导出备份', 'error');
+    } finally {
+      localDraftSave = null;
+      button.textContent = label;
+      button.removeAttribute('aria-busy');
+      updateDraftActions();
+      if (restoreFocus && $('#draftsModal').open && document.activeElement === document.body) button.focus({ preventScroll: true });
+    }
+  })();
+  button.textContent = '保存中…';
+  button.setAttribute('aria-busy', 'true');
+  updateDraftActions();
+  return localDraftSave;
 }
 
 async function showDrafts() {
@@ -445,7 +472,8 @@ async function showDrafts() {
     <div class="draft-item">
       <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
       <button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button>
-    </div>`).join('') : '<div class="empty-drafts">还没有可读取的本地草稿。在编辑时按 ⌘S 保存一份。</div>');
+    </div>`).join('') : '<div class="empty-drafts">还没有本地草稿。点击“保存当前为草稿”，或在编辑时按 ⌘S 保存一份。</div>');
+  updateDraftActions();
 }
 
 async function exportLocalData() {
@@ -567,6 +595,7 @@ $('#publishForm').addEventListener('submit', publishToWechat);
 $('#settingsButton').addEventListener('click', () => $('#settingsModal').showModal());
 $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
+$('#saveLocalDraftButton').addEventListener('click', saveLocalDraft);
 $('#exportLocalButton').addEventListener('click', exportLocalData);
 $('#loadSavedDocument').addEventListener('click', () => resolveSaveConflict(loadSavedDocument));
 $('#saveConflictDraft').addEventListener('click', () => resolveSaveConflict(saveLocalDraft));
@@ -588,9 +617,10 @@ $('#publishModal').addEventListener('close', () => {
 $('#draftsModal').addEventListener('close', () => { if (!$('#draftsModal').open) draftsSession += 1; });
 $('#draftList').addEventListener('click', async event => {
   const button = event.target.closest('[data-draft-id]');
-  if (!button || restoringDraft) return;
+  if (!button || restoringDraft || localDraftSave) return;
   const revision = contentRevision, session = draftsSession, id = button.dataset.draftId;
   restoringDraft = true; button.disabled = true;
+  updateDraftActions();
   try {
     if (saveInFlight) await saveInFlight;
     const { drafts, unreadable, issue } = await localStore.readDrafts();
@@ -609,6 +639,7 @@ $('#draftList').addEventListener('click', async event => {
     toast('这份草稿正文暂时无法恢复，原数据已保留，请导出备份', 'error');
   } finally {
     restoringDraft = false; button.disabled = false;
+    updateDraftActions();
   }
 });
 document.addEventListener('keydown', event => {
