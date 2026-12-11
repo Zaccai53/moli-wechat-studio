@@ -200,11 +200,11 @@
   <div class="mobile-save-warning" id="mobileSaveWarning" role="status" hidden></div>
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 
-  <dialog class="modal" id="publishModal">
+  <dialog class="modal" id="publishModal" aria-labelledby="publishModalTitle">
     <form method="dialog" class="modal-card" id="publishForm">
       <button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button>
       <span class="modal-kicker">WECHAT PUBLISH</span>
-      <h2>保存到公众号</h2>
+      <h2 id="publishModalTitle">保存到公众号</h2>
       <p class="modal-lead">发布前会先创建公众号草稿。自动发布需要已认证账号并具备发布接口权限。</p>
       <div class="connection-card" id="connectionCard">
         <span class="connection-dot"></span>
@@ -232,11 +232,11 @@
     </form>
   </dialog>
 
-  <dialog class="modal" id="settingsModal">
+  <dialog class="modal" id="settingsModal" aria-labelledby="settingsModalTitle">
     <div class="modal-card">
       <button class="modal-close" data-close-modal aria-label="关闭">×</button>
       <span class="modal-kicker">CONNECTION</span>
-      <h2>公众号连接</h2>
+      <h2 id="settingsModalTitle">公众号连接</h2>
       <p class="modal-lead">为避免泄露密钥，浏览器不保存 AppSecret。请在启动服务时配置：</p>
       <pre class="env-code">WECHAT_APP_ID=你的AppID \
 WECHAT_APP_SECRET=你的AppSecret npm start</pre>
@@ -245,11 +245,11 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
     </div>
   </dialog>
 
-  <dialog class="modal" id="draftsModal">
+  <dialog class="modal" id="draftsModal" aria-labelledby="draftsModalTitle">
     <div class="modal-card modal-wide">
       <button class="modal-close" data-close-modal aria-label="关闭">×</button>
       <span class="modal-kicker">LOCAL DRAFTS</span>
-      <h2>本地草稿</h2>
+      <h2 id="draftsModalTitle">本地草稿</h2>
       <div class="draft-actions">
         <button class="button button-primary" id="saveLocalDraftButton" type="button">保存当前为草稿</button>
         <button class="button button-ghost" id="exportLocalButton" type="button">导出本地备份</button>
