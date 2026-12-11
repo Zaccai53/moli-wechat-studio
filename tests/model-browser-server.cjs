@@ -30,7 +30,7 @@ window.chrome={storage:{local:backend,onChanged:{addListener:listener=>listeners
  throw Error('unexpected fixture message');
  }catch(error){return{ok:false,error:MoliModelApi.errorMessage(error),errorCode:MoliModelApi.errorCode(error)};}
 }}};
-addEventListener('message',event=>{if(event.data?.source!=='moli-panel')return;const {requestId,action,payload}=event.data;state.actions.push({action,payload});let result={titleEditor:true,bodyEditor:true};let ok=true,error='';if(action==='GET_REPOST_ARTICLE'){if(state.native)result=state.native;else{ok=false;error='请先选择转载原文或粘贴文章内容';}}postMessage({source:'moli-host',requestId,ok,error,result},'*');});
+addEventListener('message',event=>{if(event.data?.source!=='moli-panel')return;const {requestId,action,payload}=event.data;state.actions.push({action,payload});let result={titleEditor:true,bodyEditor:true};let ok=true,error='';if(action==='GET_REPOST_ARTICLE'){if(state.native&&!state.nativeError)result=state.native;else{ok=false;error='请先选择转载原文或粘贴文章内容';}}postMessage({source:'moli-host',requestId,ok,error,result},'*');});
 `;
 function createServer(){return http.createServer(async(req,res)=>{
  try{

@@ -115,6 +115,14 @@
     if(!result.text?.trim())throw Error('请先选择转载原文、填写原文链接，或粘贴文章内容');
     return {...result,kind:'native'};
   }
+  async function confirmNativeSource(article) {
+    let current;
+    try { current=await request('GET_REPOST_ARTICLE'); }
+    catch { throw Object.assign(Error('无法确认当前转载原文，本次等待已停止；当前荐语保留，请确认原文后重新操作。'),{code:'article_unconfirmed'}); }
+    if(current?.text!==article.text || current?.title!==article.title) {
+      throw Object.assign(Error('转载原文已改变，本次等待已停止；当前荐语保留，请确认原文后重新操作。'),{code:'article_changed'});
+    }
+  }
   async function generate({automatic=false}={}) {
     await ready;
     if(connectionBusy || connectionStale){status('请等待连接操作完成，或载入已保存连接后再生成。',true);return false;}
@@ -132,19 +140,30 @@
         if(id!==generation)return false;
         const sourceKey=JSON.stringify({title:article.title,text:article.text});
         if(automatic && sourceKey===lastAutoSource)return true;
-        status('正在根据文章生成荐语…');const result=await message('MOLI_MODEL_GENERATE',{article:{title:article.title,text:article.text},expectedRevision:connectionRevision});
-        if(id!==generation || url!==$('#repostUrl').value || pasted!==$('#modelArticle').value)return false;
-        if(article.kind==='native'){
-          const current=await request('GET_REPOST_ARTICLE');
-          if(current.text!==article.text || current.title!==article.title){status('转载原文已改变，旧结果未应用。',true);return false;}
+        status('正在根据文章生成荐语…');let result,requestError;
+        try { result=await message('MOLI_MODEL_GENERATE',{article:{title:article.title,text:article.text},expectedRevision:connectionRevision}); }
+        catch(error) {
+          if(['connection_changed','connection_unconfirmed'].includes(error.code))throw error;
+          requestError=error;
         }
+        if(id!==generation || url!==$('#repostUrl').value || pasted!==$('#modelArticle').value)return false;
+        // A provider failure may use the current note only while the native
+        // article is still the one that started this action.
+        if(article.kind==='native')await confirmNativeSource(article);
+        if(requestError)throw requestError;
         await confirmConnection(connectionRevision);
         if(id!==generation)return false;
         if(result.revision!==connectionRevision)throw Object.assign(Error('模型连接版本无法确认，请载入已保存连接后重试。'),{code:'connection_unconfirmed'});
         if(typeof result.text!=='string' || !result.text.trim() || result.text.length>120)throw Error('模型没有返回有效的 120 字以内荐语');
         if(revision!==noteRevision){candidate={text:result.text,url,pasted,article,connectionRevision};$('#candidateText').textContent=result.text;$('#noteCandidate').hidden=false;status('生成完成，已保留你修改的荐语。');return false;}
         useText(result.text);lastAutoSource=sourceKey;return true;
-      }catch(error){if(id===generation)connectionError(error);return false;}
+      }catch(error){
+        if(id===generation) {
+          if(['article_changed','article_unconfirmed'].includes(error.code)){stop(error.message);status(error.message,true);}
+          else connectionError(error);
+        }
+        return false;
+      }
       finally{if(id===generation){active=null;$('#generateNote').disabled=connectionBusy || !connectionLoaded;$('#cancelGenerate').hidden=true;}}
     })();active={id,url,pasted,promise};return promise;
   }

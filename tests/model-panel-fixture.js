@@ -1,5 +1,6 @@
 (function expose(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.MoliModelPanelTests=factory();})(globalThis,function(){
- const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation','connection: stale generate','connection: stale save','connection: stale clear','connection: stale test','connection: load current profile','connection: changed during request','connection: stale candidate','connection: stale automatic action','connection: typing during save','connection: typing during load','connection: typing during clear','connection: single flight','connection: stale empty snapshot'];
+ const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation','connection: stale generate','connection: stale save','connection: stale clear','connection: stale test','connection: load current profile','connection: changed during request','connection: stale candidate','connection: stale automatic action','connection: typing during save','connection: typing during load','connection: typing during clear','connection: single flight','connection: stale empty snapshot',
+ 'native source: changed text stops apply','native source: changed title stops apply','native source: unreadable article stops apply','native source: changed article after provider failure stops apply','native source: unreadable article after provider failure stops apply','native source: unchanged article retains provider fallback','native source: manual changed article preserves input','native source: new action uses the new article'];
  const $=selector=>document.querySelector(selector),assert=(value,message)=>{if(!value)throw Error(message);};
  const input=(selector,value)=>{$(selector).value=value;$(selector).dispatchEvent(new Event('input',{bubbles:true}));};
  async function until(predicate){const end=Date.now()+6000;while(!predicate()){if(Date.now()>end)throw Error('model UI did not settle');await new Promise(resolve=>setTimeout(resolve,10));}}
@@ -94,6 +95,30 @@
    state.hold=true;$('#searchNativeButton').click();await until(()=>state.release);$('#cancelGenerate').click();state.release();await until(()=>!$('#searchNativeButton').disabled);assert(!state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'),'cancelled automatic action continued to editor');
   }else if(name==='generated note survives remote defaults'){
    await generate();const text=$('#note').value;state.emitDefaults({note:'另一面板默认值',customTitle:'远端新标题'});assert($('#note').value===text,'remote default replaced current article recommendation');assert($('#customTitle').value==='远端新标题','untouched default stopped updating');
+  }
+  if(name.startsWith('native source:')) {
+   input('#modelArticle','');state.native={title:'原文 A',text:'原文 A 的具体合成内容'};state.hold=true;
+   const manual=name.includes('manual'),button=manual?'generateNote':'applyNativeButton';
+   $('#'+button).click();await until(()=>state.release);
+   if(name.includes('changed title'))state.native.title='原文 B';
+   else if(name.includes('unreadable'))state.nativeError=true;
+   else if(!name.includes('unchanged'))state.native={title:'原文 B',text:'原文 B 的不同合成内容'};
+   if(name.includes('provider'))state.fail=true;
+   state.release();await until(()=>!$('#'+button).disabled);
+   const applied=state.actions.filter(x=>x.action==='APPLY_NATIVE_REPOST');
+   if(name.includes('unchanged')) {
+    assert(applied.length===1&&applied[0].payload.note==='原有默认荐语','unchanged provider failure lost the existing fallback');
+    assert($('#modelStatus').textContent.includes('429'),'provider error hidden');
+   }else {
+    assert(applied.length===0,'changed or unconfirmed source continued into the editor');
+    assert($('#note').value==='原有默认荐语'&&$('#noteCandidate').hidden,'stale source replaced input or offered a candidate');
+    assert($('#modelStatus').textContent.includes(name.includes('unreadable')?'无法确认':'原文已改变'),'source problem hidden');
+   }
+   assert(state.calls.length===1,'source check retried the paid model request');
+   if(name.includes('new action')) {
+    state.hold=false;$('#applyNativeButton').click();await until(()=>state.actions.some(x=>x.action==='APPLY_NATIVE_REPOST'));
+    assert(state.calls.length===2&&state.calls[1].body.includes('原文 B'),'new action did not use the new source');
+   }
   }
   if(name.startsWith('connection:'))await connectionCase(name,state);
   assert(state.errors.length===0,'uncaught model error: '+state.errors.join(';'));
