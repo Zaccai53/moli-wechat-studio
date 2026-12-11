@@ -4,6 +4,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { chromium } = require('playwright');
 const { cases } = require('./local-storage-fixture.js');
+const { names: restoreNames } = require('./draft-restore-fixture.js');
 const { names: publishNames } = require('./publish-flow-fixture.js');
 const { web: importNames } = require('./import-order-fixture.js');
 
@@ -31,7 +32,7 @@ const { web: importNames } = require('./import-order-fixture.js');
       await page.setContent(html);
       await page.addScriptTag({ path: path.join(root, 'tests/local-storage-harness.js') });
       await page.evaluate(({ values, failures }) => MoliStorageHarness.install(values, failures), { values, failures });
-      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js']) {
+      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js', 'tests/draft-restore-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
       await page.waitForFunction(() => !document.querySelector('.app-shell').inert);
@@ -47,6 +48,14 @@ const { web: importNames } = require('./import-order-fixture.js');
           await page.evaluate(expected => MoliStorageBrowserTests.verifyReload(expected), result.expectedView);
         }
         console.log(`local storage: ${config.name}: passed`);
+      } finally { await page.close(); }
+    }
+    for (const name of restoreNames) {
+      const page = await browser.newPage();
+      try {
+        await load(page);
+        await page.evaluate(name => MoliDraftRestoreTests.run(name), name);
+        console.log(`draft restore: ${name}: passed`);
       } finally { await page.close(); }
     }
     for (const name of publishNames) {

@@ -635,6 +635,15 @@ $('#draftList').addEventListener('click', async event => {
     if (revision !== contentRevision) { toast('文章已修改，本次草稿未覆盖；请重新选择', 'error'); return; }
     const draft = drafts.find(item => item.id === id);
     if (!draft || unreadable) { toast(issue || '这份草稿已更改，请重新打开草稿箱', 'error'); return; }
+    const currentPage = MoliLocalStore.normalizeDocument(documentSnapshot());
+    if (JSON.stringify(currentPage) !== JSON.stringify(draft.document)) {
+      // The debounced autosave may not contain the text visible at the moment
+      // of restore. Preserve that page separately before replacing it.
+      const backup = await localStore.saveDraft(currentPage, '恢复前的本页版本');
+      if (!backup.ok) { toast('恢复前无法保留本页内容，未替换文章；请导出备份后重试', 'error'); return; }
+      if (session !== draftsSession || !$('#draftsModal').open) return;
+      if (revision !== contentRevision) { toast('保留期间文章有新修改，本次草稿未覆盖；请重新选择', 'error'); return; }
+    }
     applyDocument(draft.document);
     replaceCurrentAll = true;
     clearSaveConflict();
