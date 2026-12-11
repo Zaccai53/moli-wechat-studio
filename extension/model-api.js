@@ -85,22 +85,37 @@
   }
   function extract(config, data) {
     let text;
+    const unfinished = () => new ModelError('模型尚未返回完整荐语，可能仍需继续生成或调用工具；当前荐语已保留');
+    const refusal = () => new ModelError('模型拒绝了本次生成，当前荐语已保留；请检查原文或模型设置');
     if (config.protocol === 'chat') {
-      if (['length','content_filter','tool_calls'].includes(data.choices?.[0]?.finish_reason)) throw new ModelError('模型未返回完整荐语，请检查模型或输出长度参数');
-      const content=data.choices?.[0]?.message?.content;
+      const choice=data.choices?.[0], message=choice?.message;
+      if (['length','content_filter','tool_calls','function_call'].includes(choice?.finish_reason)) throw unfinished();
+      if (message?.refusal || (Array.isArray(message?.content) && message.content.some(part=>part?.type==='refusal'))) throw refusal();
+      if (message?.tool_calls?.length || message?.function_call) throw unfinished();
+      const content=message?.content;
       text=typeof content==='string'?content:Array.isArray(content)?content.filter(x=>x.type==='text').map(x=>x.text).join(''):null;
     }
     if (config.protocol === 'responses') {
-      if (data.status && data.status !== 'completed') throw new ModelError('模型响应未完成，请检查输出长度参数');
+      if ((data.status && data.status !== 'completed') || data.error || data.incomplete_details) throw new ModelError('模型响应未完成，当前荐语已保留；请检查输出长度或模型参数');
+      for (const item of data.output || []) {
+        if (item.type==='function_call') throw unfinished();
+        if (item.type==='message') {
+          if (item.status && item.status!=='completed') throw unfinished();
+          if (item.content?.some(part=>part?.type==='refusal')) throw refusal();
+        }
+      }
       text=(data.output || []).filter(x=>x.type==='message').flatMap(x=>x.content || []).filter(x=>x.type==='output_text').map(x=>x.text).join('') || data.output_text;
     }
     if (config.protocol === 'messages') {
-      if (data.stop_reason === 'max_tokens') throw new ModelError('模型输出被截断，请调整输出长度参数');
+      if (['max_tokens','model_context_window_exceeded'].includes(data.stop_reason)) throw new ModelError('模型输出被截断，当前荐语已保留；请调整原文或输出长度参数后重试');
+      if (data.stop_reason==='refusal') throw refusal();
+      if (['pause_turn','tool_use'].includes(data.stop_reason) || data.content?.some(part=>part?.type==='tool_use')) throw unfinished();
       text=data.content?.filter(x=>x.type==='text').map(x=>x.text).join('');
     }
     if (config.protocol === 'gemini') {
       const candidate=data.candidates?.[0];
       if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new ModelError('模型没有完整返回荐语，请检查内容或输出长度参数');
+      if (candidate?.content?.parts?.some(part=>part?.functionCall)) throw unfinished();
       text=candidate?.content?.parts?.filter(x=>!x.thought && typeof x.text==='string').map(x=>x.text).join('');
     }
     if (config.protocol === 'custom') {
