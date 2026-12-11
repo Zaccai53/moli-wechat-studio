@@ -393,6 +393,12 @@ async function handleApi(req, res, pathname) {
     if (typeof mediaId !== 'string') return sendJson(res, 400, { error: '草稿 mediaId 必须是文本' });
     if (hasUnpairedSurrogate(mediaId)) return sendJson(res, 400, { error: '草稿 mediaId 含有不完整字符' });
     const result = await callWechat('freepublish/submit', { media_id: mediaId });
+    const publishId = result?.publish_id;
+    if (!result || typeof result !== 'object' || Array.isArray(result)
+      || !((typeof publishId === 'string' && publishId.trim() && publishId === publishId.trim())
+        || (Number.isSafeInteger(publishId) && publishId >= 0))) {
+      return sendJson(res, 502, { error: '未收到有效的发布任务标识' });
+    }
     return sendJson(res, 200, result);
   }
 

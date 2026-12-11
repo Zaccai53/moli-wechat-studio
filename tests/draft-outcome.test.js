@@ -1,18 +1,18 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),http=require('node:http');
 const {once}=require('node:events');
-const source=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+const source=fs.readFileSync(process.env.MOLI_PUBLISH_SOURCE||path.join(__dirname,'../public/app.js'),'utf8');
 function frontend(reply){
  const nodes=new Map();const node=key=>{if(!nodes.has(key))nodes.set(key,{textContent:'',disabled:false,hidden:true,checked:false,value:'synthetic-cover',open:true,attributes:{},setAttribute(k,v){this.attributes[k]=String(v)},getAttribute(k){return this.attributes[k]},focus(){},close(){this.open=false}});return nodes.get(key)};
- let calls=0, saved=null, sequence=0;const urls=[];
+ let calls=0, saved=null, sequence=0;const urls=[],toasts=[];
  const localStore={
   async readWechatDraft(){return{ok:true,state:saved}},
   async claimWechatDraft(title){if(saved)return{ok:false,conflict:true,state:saved};saved={version:1,revision:'synthetic-'+(++sequence),title,phase:'unknown'};return{ok:true,state:saved}},
   async completeWechatDraft(revision,mediaId){if(saved?.revision!==revision)return{ok:false,conflict:true,state:saved};saved={...saved,phase:'created',mediaId};return{ok:true,state:saved}},
   async releaseWechatDraft(revision){if(saved?.revision!==revision)return{ok:false,conflict:true,state:saved};saved=null;return{ok:true,state:null}}
  };
- const context={AbortController,DOMException,Error,JSON,console,localStore,$:node,toast(){},state:{author:'synthetic-author',digest:'digest',mode:'write'},articleTitle:{textContent:'Synthetic article'},articleContent:{innerHTML:'<p>body</p>',innerText:'body'},MoliInlineMarkdown:{truncateText:s=>s},async fetch(url,options){urls.push(url);assert.equal(url,'/api/wechat/draft');calls++;return reply(options)}};
+ const context={AbortController,DOMException,Error,JSON,console,localStore,$:node,toast(message){toasts.push(message)},state:{author:'synthetic-author',digest:'digest',mode:'write'},articleTitle:{textContent:'Synthetic article'},articleContent:{innerHTML:'<p>body</p>',innerText:'body'},MoliInlineMarkdown:{truncateText:s=>s},async fetch(url,options){urls.push(url);assert(['/api/wechat/draft','/api/wechat/publish'].includes(url));calls++;return reply(options,url)}};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('let activePublishOperation = null;'),source.indexOf('function updateDraftActions()')),context);
- return{node,urls,store:localStore,record:()=>saved,calls:()=>calls,submit:()=>vm.runInContext('publishToWechat({preventDefault(){},submitter:$("#confirmPublishButton")})',context),cancel:()=>vm.runInContext('cancelPublishOperation()',context),pending:()=>vm.runInContext('pendingWechatDraft',context)};
+ return{node,urls,toasts,store:localStore,record:()=>saved,calls:()=>calls,submit:()=>vm.runInContext('publishToWechat({preventDefault(){},submitter:$("#confirmPublishButton")})',context),cancel:()=>vm.runInContext('cancelPublishOperation()',context),pending:()=>vm.runInContext('pendingWechatDraft',context)};
 }
 async function started(f){for(let i=0;i<30&&f.calls()===0;i++)await Promise.resolve();assert.equal(f.calls(),1);}
 for(const [name,reply]of[
@@ -39,7 +39,7 @@ test('draft outcome: late proof of no write can clear only this operation hold',
 test('draft outcome: a normal confirmed draft still closes without an uncertain hold',async()=>{
  const f=frontend(()=>({ok:true,json:async()=>({media_id:'synthetic-known'})}));await f.submit();assert.equal(f.node('#publishModal').open,false);assert.equal(f.pending(),null);
 });
-function post(port,payload){return new Promise((resolve,reject)=>{const body=JSON.stringify(payload);const req=http.request({host:'127.0.0.1',port,path:'/api/wechat/draft',method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{let text='';res.setEncoding('utf8');res.on('data',chunk=>text+=chunk);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(text)}));});req.on('error',reject);req.end(body);});}
+function post(port,payload,pathname='/api/wechat/draft'){return new Promise((resolve,reject)=>{const body=JSON.stringify(payload);const req=http.request({host:'127.0.0.1',port,path:pathname,method:'POST',headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{let text='';res.setEncoding('utf8');res.on('data',chunk=>text+=chunk);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(text)}));});req.on('error',reject);req.end(body);});}
 for(const mode of ['token failure','write transport failure','write invalid JSON','write explicit error','success','local validation'])test(`draft outcome HTTP: ${mode} reports whether a write was attempted`,async t=>{
  const {mockServer}=require('./helpers/mock-server.cjs');const fixture=mockServer({respond:async url=>{
   if(url.pathname.endsWith('/token')){if(mode==='token failure')throw Error('synthetic token network failure');return undefined;}
@@ -59,3 +59,29 @@ test('draft durable flow: cancellation during a pending claim releases it withou
 
 test('draft durable flow: receipt storage failure stops before publishing',async()=>{const f=frontend(()=>({ok:true,json:async()=>({media_id:'known'})}));f.node('#publishNow').checked=true;f.store.completeWechatDraft=async()=>({ok:false,error:'synthetic receipt save failure'});await f.submit();assert.deepEqual(f.urls,['/api/wechat/draft']);assert.equal(f.pending().mediaId,'known');assert.equal(f.record().phase,'unknown');assert(f.node('#confirmPublishButton').disabled);});
 test('draft durable flow: terminal record cleanup failure preserves the known receipt',async()=>{const f=frontend(()=>({ok:true,json:async()=>({media_id:'known'})}));f.store.releaseWechatDraft=async()=>({ok:false,error:'synthetic cleanup failure'});await f.submit();assert.equal(f.pending().mediaId,'known');assert.equal(f.record().phase,'created');await f.submit();assert.equal(f.calls(),1);});
+
+const publishReceiptCases=[
+ ['null reply',null,false],['array reply',[],false],['boolean reply',true,false],['numeric reply',42,false],['text reply','accepted',false],
+ ['missing ID',{},false],['success without ID',{errcode:0,errmsg:'ok'},false],
+ ...[null,'','   ',true,{},[],1.5,-1,Number.MAX_SAFE_INTEGER+1,' 123 '].map((publish_id,i)=>['invalid ID '+i,{publish_id},false]),
+ ...[2247503051,0,'2247503051','0','synthetic-publish'].map((publish_id,i)=>['valid ID '+i,{publish_id},true]),
+];
+for(const [name,receipt,valid]of publishReceiptCases)test(`publish receipt frontend: ${name}`,async()=>{
+ const f=frontend((_options,url)=>({ok:true,json:async()=>url==='/api/wechat/draft'?{media_id:'synthetic-known'}:receipt}));
+ f.node('#publishNow').checked=true;await f.submit();assert.deepEqual(f.urls,['/api/wechat/draft','/api/wechat/publish']);
+ if(valid){assert.equal(f.record(),null);assert.equal(f.pending(),null);assert.equal(f.node('#publishModal').open,false);assert(f.toasts.some(x=>x.includes('已提交发布')&&x.includes(String(receipt.publish_id))));}
+ else{
+  assert.equal(f.record()?.phase,'created');assert.equal(f.record()?.mediaId,'synthetic-known');assert.equal(f.pending()?.mediaId,'synthetic-known');assert.equal(f.node('#publishModal').open,true);
+  assert(!f.toasts.some(x=>x.includes('已提交发布')));assert(f.toasts.some(x=>x.includes('后续操作未确认')));
+  f.node('#publishModal').open=true;await f.submit();assert.equal(f.calls(),2,'held receipt must not repeat either write');
+ }
+});
+for(const [name,receipt,valid]of publishReceiptCases)test(`publish receipt HTTP: ${name}`,async t=>{
+ const {mockServer}=require('./helpers/mock-server.cjs');const serverSource=process.env.MOLI_PUBLISH_SERVER_SOURCE?fs.readFileSync(process.env.MOLI_PUBLISH_SERVER_SOURCE,'utf8'):undefined;
+ const f=mockServer({source:serverSource,respond:async url=>url.pathname.endsWith('/freepublish/submit')?{ok:true,status:200,json:async()=>receipt}:undefined});
+ f.startServer(0);await once(f.server,'listening');t.after(()=>new Promise(r=>{f.server.closeAllConnections();f.server.close(r)}));
+ const result=await post(f.server.address().port,{mediaId:'synthetic-known'},'/api/wechat/publish');
+ assert.equal(f.calls.filter(x=>x.path.endsWith('/freepublish/submit')).length,1);
+ if(valid){assert.equal(result.status,200);assert.equal(result.body.publish_id,receipt.publish_id);}
+ else{assert.notEqual(result.status,200);assert.equal(typeof result.body.error,'string');}
+});

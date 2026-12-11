@@ -542,7 +542,13 @@ async function publishToWechat(event) {
       const published = await publishResponse.json();
       ensureCurrent();
       if (!publishResponse.ok) throw new Error(published.error);
-      success = `已提交发布，任务 ID：${published.publish_id || '已受理'}`;
+      const publishId = published?.publish_id;
+      if (!published || typeof published !== 'object' || Array.isArray(published)
+        || !((typeof publishId === 'string' && publishId.trim() && publishId === publishId.trim())
+          || (Number.isSafeInteger(publishId) && publishId >= 0))) {
+        throw new Error('未收到有效的发布任务标识');
+      }
+      success = `已提交发布，任务 ID：${publishId}`;
     }
     // All external writes are now confirmed; closing during local cleanup
     // cannot revoke those completed operations or start another remote call.
