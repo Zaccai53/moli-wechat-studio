@@ -24,6 +24,7 @@ const mime = {
 };
 
 let tokenCache = { value: '', expiresAt: 0 };
+let tokenRequest = null;
 
 async function fetchJsonWithTimeout(url, options = {}) {
   const controller = new AbortController();
@@ -211,21 +212,39 @@ function extractWechatArticle(html, url) {
 
 async function getAccessToken() {
   if (tokenCache.value && Date.now() < tokenCache.expiresAt) return tokenCache.value;
-  const appId = process.env.WECHAT_APP_ID;
-  const secret = process.env.WECHAT_APP_SECRET;
-  if (!appId || !secret) {
-    const error = new Error('服务端尚未配置 WECHAT_APP_ID 和 WECHAT_APP_SECRET');
-    error.status = 503;
-    throw error;
-  }
-  const url = new URL('https://api.weixin.qq.com/cgi-bin/token');
-  url.searchParams.set('grant_type', 'client_credential');
-  url.searchParams.set('appid', appId);
-  url.searchParams.set('secret', secret);
-  const { response, result } = await fetchJsonWithTimeout(url, { redirect: 'error' });
-  if (!response.ok || result.errcode) throw new Error(result.errmsg || '获取公众号 access_token 失败');
-  tokenCache = { value: result.access_token, expiresAt: Date.now() + (result.expires_in - 180) * 1000 };
-  return tokenCache.value;
+  if (tokenRequest) return tokenRequest;
+  tokenRequest = (async () => {
+    const appId = process.env.WECHAT_APP_ID;
+    const secret = process.env.WECHAT_APP_SECRET;
+    if (!appId || !secret) {
+      const error = new Error('服务端尚未配置 WECHAT_APP_ID 和 WECHAT_APP_SECRET');
+      error.status = 503;
+      throw error;
+    }
+    const url = new URL('https://api.weixin.qq.com/cgi-bin/token');
+    url.searchParams.set('grant_type', 'client_credential');
+    url.searchParams.set('appid', appId);
+    url.searchParams.set('secret', secret);
+    const { response, result } = await fetchJsonWithTimeout(url, { redirect: 'error' });
+    if (!response.ok || result?.errcode) throw new Error(result?.errmsg || '获取公众号 access_token 失败');
+    const now = Date.now();
+    const lifetime = result?.expires_in;
+    // Do not pass undefined credentials to a state-changing API or retain a
+    // malformed success. A short valid lifetime still gets a bounded margin.
+    const expiresAt = now + (lifetime - Math.min(180, lifetime / 2)) * 1000;
+    if (!result || Array.isArray(result) || typeof result.access_token !== 'string'
+      || !result.access_token.trim() || result.access_token !== result.access_token.trim()
+      || !Number.isSafeInteger(lifetime) || lifetime <= 0
+      || !Number.isSafeInteger(lifetime * 1000) || !Number.isSafeInteger(expiresAt)) {
+      const error = new Error('公众号凭据响应不完整，未调用后续接口；请稍后重试');
+      error.status = 502;
+      throw error;
+    }
+    tokenCache = { value: result.access_token, expiresAt };
+    return tokenCache.value;
+  })();
+  try { return await tokenRequest; }
+  finally { tokenRequest = null; }
 }
 
 async function callWechat(apiPath, payload) {

@@ -5,7 +5,7 @@ const { createRequire } = require('node:module');
 
 // Load the actual server with a synthetic environment and a fake upstream.
 // No real environment credentials or external HTTP requests are used.
-function mockServer({ host = '127.0.0.1', onUpstream = () => {}, source } = {}) {
+function mockServer({ host = '127.0.0.1', onUpstream = () => {}, respond = () => undefined, source } = {}) {
   const filename = path.resolve(__dirname, '../../server.js');
   const localRequire = createRequire(filename);
   const calls = [];
@@ -17,6 +17,8 @@ function mockServer({ host = '127.0.0.1', onUpstream = () => {}, source } = {}) 
       const url = new URL(String(input));
       calls.push({ path: url.pathname, method: options.method || 'GET' });
       onUpstream(calls);
+      const custom = await respond(url, options, calls);
+      if (custom !== undefined) return custom;
       if (url.hostname === 'api.weixin.qq.com') {
         const result = url.pathname.endsWith('/token')
           ? { access_token: 'synthetic-token', expires_in: 7200 }
