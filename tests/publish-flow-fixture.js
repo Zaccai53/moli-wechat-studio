@@ -53,6 +53,7 @@
       $('#writeTab').click(); input('#markdownInput', '# 全新创作\n\n与原文无关的内容');
     }
     $('#publishButton').click();
+    await until(() => $('#confirmPublishButton').getAttribute('aria-busy') === 'false', 'saved draft state was not read');
     if (name !== 'close incomplete form') $('#thumbMediaId').value = 'synthetic-cover';
     $('#publishNow').checked = !['draft only', 'late checkbox change', 'write after repost', 'frozen article'].includes(name);
     const draftCalls = () => requests.filter(record => record.url === '/api/wechat/draft');
@@ -119,6 +120,7 @@
       }
       if (name === 'new draft after publish error') {
         $('#newWechatDraft').click();
+        await until(() => $('#confirmPublishButton').getAttribute('aria-busy') === 'false', 'reviewed draft state was not released');
         assert($('#publishRecovery').hidden && !$('#confirmPublishButton').disabled, 'explicit new-draft choice did not restore the form');
         assert(draftCalls().length === 1, 'new-draft choice submitted before confirmation');
         $('#publishNow').checked = false; $('#confirmPublishButton').click();

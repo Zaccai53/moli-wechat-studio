@@ -175,7 +175,7 @@
 
   const DATABASE = 'moli-local-v1';
   const RECORD_KEYS = ['document', 'drafts', 'document-meta', 'drafts-meta',
-    'document-legacy', 'drafts-legacy', 'document-recovery', 'drafts-recovery'];
+    'document-legacy', 'drafts-legacy', 'document-recovery', 'drafts-recovery', 'wechat-draft-state'];
   const identifier = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const dataError = () => Object.assign(new Error('本地存储数据异常，未覆盖原数据；请导出备份'), { code: 'MOLI_STORAGE_DATA' });
 
@@ -301,6 +301,50 @@
       return { ok: true, recovered: loaded.damaged };
     }
 
+    function wechatDraft(values) {
+      const value = values['wechat-draft-state'];
+      if (value === undefined) return null;
+      if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1
+        || typeof value.revision !== 'string' || !value.revision
+        || !['unknown', 'created', 'clear'].includes(value.phase) || typeof value.title !== 'string'
+        || (value.phase !== 'clear' && !value.title.trim())
+        || (value.phase === 'created' && (typeof value.mediaId !== 'string' || !value.mediaId.trim()))) throw dataError();
+      return value.phase === 'clear' ? null : value;
+    }
+    async function readWechatDraft() {
+      try { return await transact('readonly', values => ({ ok: true, state: wechatDraft(values) })); }
+      catch (error) { return failed(error); }
+    }
+    async function claimWechatDraft(title) {
+      if (typeof title !== 'string' || !title.trim()) return failed(dataError());
+      try { return await transact('readwrite', (values, put) => {
+        const previous = wechatDraft(values);
+        if (previous) return { ok: false, conflict: true, state: previous };
+        const state = { version: 1, revision: identifier(), phase: 'unknown', title, startedAt: new Date().toISOString() };
+        put('wechat-draft-state', state);
+        return { ok: true, state };
+      }); } catch (error) { return failed(error); }
+    }
+    async function completeWechatDraft(revision, mediaId) {
+      if (typeof revision !== 'string' || !revision || typeof mediaId !== 'string' || !mediaId.trim()) return failed(dataError());
+      try { return await transact('readwrite', (values, put) => {
+        const state = wechatDraft(values);
+        if (!state || state.revision !== revision) return { ok: false, conflict: true, state };
+        const saved = { ...state, phase: 'created', mediaId };
+        put('wechat-draft-state', saved);
+        return { ok: true, state: saved };
+      }); } catch (error) { return failed(error); }
+    }
+    async function releaseWechatDraft(revision) {
+      if (typeof revision !== 'string' || !revision) return failed(dataError());
+      try { return await transact('readwrite', (values, put) => {
+        const state = wechatDraft(values);
+        if (!state || state.revision !== revision) return { ok: false, conflict: true, state };
+        put('wechat-draft-state', { version: 1, revision: identifier(), phase: 'clear', title: '' });
+        return { ok: true, state: null };
+      }); } catch (error) { return failed(error); }
+    }
+
     async function readDocument() {
       try { await initialize('document'); return await transact('readonly', readSaved); }
       catch { return { document: { ...fallback }, revision: null, found: false,
@@ -365,7 +409,8 @@
         return { ok: true, data: { ...raw.data, version: 2, records } };
       } catch (error) { return failed(error); }
     }
-    return { readDocument, readDrafts, saveDocument, saveDraft, exportData };
+    return { readDocument, readDrafts, saveDocument, saveDraft, exportData,
+      readWechatDraft, claimWechatDraft, completeWechatDraft, releaseWechatDraft };
   }
   return { create, createShared, mergeDocuments, normalizeDocument, normalizeDraft };
 });
