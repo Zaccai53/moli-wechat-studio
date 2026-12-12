@@ -157,4 +157,6 @@ Chrome 扩展的公开正文备用读取现在也逐块检查实际响应字节�
 
 此修复涉及独立网页和Node本地接口。生效需在 **Mac mini** 重启对应墨流Node服务并刷新工作台；本次只采用源码，未重启用户服务。Chrome扩展不调用这套独立网页发布流程，无需因本项重载扩展。
 
-GitHub Actions 的 `Regression checks` 在 push、pull request 和手动触发时运行：独立 Node 18／24 任务先按锁文件执行 `npm ci --ignore-scripts --no-audit --no-fund`，再执行 `npm run check`。动作固定完整提交 SHA，仓库令牌只读且不保留在 Git 配置中。新提交会取消同一引用尚未结束的旧检查；两个 Node 版本独立报告结果。该流程不使用公众号或模型密钥，不启动浏览器端到端检查或发布／部署；涉及界面交互的改动仍需单独验证。本项只增加仓库检查，无需刷新工作台或重新加载扩展。
+GitHub Actions 的 `Regression checks` 在 push、pull request 和手动触发时运行：macOS／Linux／Windows × Node 18／24 六个任务先按锁文件执行 `npm ci --ignore-scripts --no-audit --no-fund`，再执行 `npm run check`。动作固定完整提交 SHA，仓库令牌只读且不保留在 Git 配置中。新提交会取消同一引用尚未结束的旧检查；各系统和 Node 版本独立报告结果。该流程不使用公众号或模型密钥，不启动浏览器端到端检查或发布／部署；涉及界面交互的改动仍需单独验证。本项只增加仓库检查，无需刷新工作台或重新加载扩展。
+
+`npm run check` 使用 `scripts/check.cjs` 直接枚举文件并以参数列表调用当前 Node：递归检查仓库中的 JavaScript 语法（排除 `.git` 与 `node_modules`），再运行 `tests/*.test.js` 对应的全部测试文件。文件名通配符不会交给 Shell 或 Node 展开，因而同一个入口也可在 Windows／Node 18 使用。浏览器专用脚本仅检查语法，仍用单独端到端流程验证交互。
