@@ -70,6 +70,12 @@ const articleOutline = MoliArticleOutline.create({ button: $('#outlineButton'), 
   list: $('#outlineList'), count: $('#outlineCount'), empty: $('#outlineEmpty'), top: $('#outlineTop'), notice: $('#outlineNotice'),
   status: $('#outlineStatus'), preview: articlePreview, content: articleContent, title: articleTitle });
 
+const sourceFind = MoliSourceFind.create({ editor: markdownInput, button: $('#sourceFindButton'), panel: $('#sourceFindPanel'),
+  query: $('#sourceQuery'), replacement: $('#sourceReplacement'), previous: $('#sourceFindPrevious'), next: $('#sourceFindNext'),
+  replace: $('#sourceReplace'), all: $('#sourceReplaceAll'), close: $('#sourceFindClose'), status: $('#sourceFindStatus'),
+  writeMode: () => state.mode === 'write', available: () => editorReady && state.mode === 'write'
+    && !markdownInput.disabled && !markdownInput.readOnly });
+
 function escapeHtml(value = '') {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
@@ -132,6 +138,7 @@ function render() {
   updateStyleSelection();
   updateSpectrum();
   articleOutline.refresh();
+  sourceFind.refresh();
 }
 
 function plainText() {

@@ -73,8 +73,15 @@
             <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
             <button class="tool-button" id="exportMarkdownButton" type="button" title="下载当前 Markdown 源文">导出 .md</button>
             <button class="tool-button" id="sampleButton" type="button" title="先将本页原稿保留到本地草稿，再载入示例">载入示例</button>
+            <button class="tool-button" id="sourceFindButton" type="button" aria-controls="sourceFindPanel" aria-expanded="false">查找替换</button>
             <span class="source-hint">支持标题、列表、引用、代码与表格</span>
           </div>
+          <section class="source-find" id="sourceFindPanel" aria-label="原稿查找与替换" hidden>
+            <div class="source-find-heading"><strong>原稿查找与替换</strong><button class="text-button" id="sourceFindClose" type="button" aria-label="关闭原稿查找与替换">关闭 ×</button></div>
+            <div class="source-find-fields"><label for="sourceQuery">查找<input id="sourceQuery" type="text" autocomplete="off" spellcheck="false"></label><label for="sourceReplacement">替换为<input id="sourceReplacement" type="text" autocomplete="off" spellcheck="false" placeholder="留空则删除"></label></div>
+            <div class="source-find-actions"><button type="button" id="sourceFindPrevious">上一处</button><button type="button" id="sourceFindNext">下一处</button><button type="button" id="sourceReplace">替换此处</button><button type="button" id="sourceReplaceAll">全部替换（0处）</button></div>
+            <p id="sourceFindStatus" role="status" aria-live="polite">输入要查找的原稿文字</p><small>区分大小写，按字面匹配；替换可在原稿中撤销。</small>
+          </section>
           <label class="sr-only" for="markdownInput">Markdown 内容</label>
           <textarea id="markdownInput" spellcheck="false"></textarea>
           <div class="editor-footer">
@@ -290,6 +297,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/shared/text-file.js" defer></script>
   <script src="/article-export.js" defer></script>
   <script src="/article-outline.js" defer></script>
+  <script src="/source-find.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

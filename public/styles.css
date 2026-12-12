@@ -336,3 +336,18 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
 .toggle-label input:focus-visible + span,
 .permission-check input:focus-visible + span,
 .position-grid input:focus-visible + span { outline: 2px solid var(--aqua-dark); outline-offset: 3px; }
+
+/* Source editing tools share the editor's quiet aqua instrument strip. */
+.source-find { flex: none; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #f0f8f8; }
+.source-find[hidden] { display: none; }
+.source-find-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.source-find-heading strong { color: var(--ink); font-size: 11px; }
+.source-find-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.source-find-fields label { min-width: 0; color: var(--ink-soft); font-size: 10px; }
+.source-find-fields input { display: block; width: 100%; margin-top: 4px; padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); background: #fff; font: 11px var(--mono); }
+.source-find-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.source-find-actions button { padding: 6px 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--aqua-dark); background: #fff; font-size: 10px; }
+.source-find-actions button:disabled { opacity: .45; cursor: default; }
+.source-find-actions #sourceReplaceAll { margin-left: auto; }
+.source-find p { min-height: 14px; margin: 8px 0 3px; color: var(--ink-soft); font-size: 10px; }
+.source-find small { color: var(--muted); font-size: 9px; }
