@@ -15,6 +15,8 @@ class Element {
  replaceChildren(...children){this.children=[];children.forEach(x=>this.appendChild(x))}
  get classList(){return{contains:name=>(this.attrs.class||'').split(' ').includes(name)}}
  setAttribute(key,value){this.attrs[key]=String(value)}
+ getAttribute(key){return this.attrs[key]??null}
+ replaceWith(...nodes){const parent=this.parentElement,index=parent.children.indexOf(this);parent.children.splice(index,1,...nodes);nodes.forEach(node=>{if(typeof node==='object')node.parentElement=parent})}
  removeAttribute(key){delete this.attrs[key];if(key==='style')this.style=new Style()}
  get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('')}
  set textContent(value){this.children=[String(value)]}
@@ -47,6 +49,12 @@ test('article export preserves explicit image height and table width',()=>{
  const f=fixture(),img=f.element('img',''),table=f.element('table','');img.style.setProperty('height','25px');table.style.setProperty('width','80%');const r=capture(f.root);assert.equal(r.element.children[0].style.getPropertyValue('height'),'25px');assert.equal(r.element.children[1].style.getPropertyValue('width'),'80%');
 });
 test('article export captures an immutable HTML snapshot',()=>{const f=fixture(),p=f.element('p','原文');const r=capture(f.root);p.textContent='新输入';assert(r.html.includes('原文'));assert(!r.html.includes('新输入'));assert.equal(p.textContent,'新输入')});
+test('preview scroll shells and their help and focus attributes never enter copied or draft HTML',()=>{
+ const f=fixture(),table=f.element('table','完整表格',{'font-size':'11px','margin-top':'0px','border-collapse':'collapse'});table.setAttribute('width','80%');
+ const expected=capture(f.root).html,shell=new Element('div',f.root.ownerDocument);shell.setAttribute('data-moli-table-preview','scroll');shell.setAttribute('tabindex','0');shell.setAttribute('role','region');shell.setAttribute('aria-label','表格左右滚动');shell.computed={'overflow-x':'auto'};
+ f.root.replaceChildren(shell);shell.appendChild(table);const original=f.root.outerHTML,result=capture(f.root);
+ assert.equal(result.html,expected);assert.equal(f.root.outerHTML,original);assert.equal(table.parentElement,shell);
+});
 test('article export fails before changing the source when style access is unavailable',()=>{const f=fixture();f.element('p','保留');const old=f.root.outerHTML;f.root.ownerDocument.defaultView=null;assert.throws(()=>capture(f.root),/样式/);assert.equal(f.root.outerHTML,old)});
 
 test('article export preserves marker styling and native list numbering without recoloring the item text',()=>{
@@ -91,6 +99,11 @@ test('HTML document keeps external images and links, native table spans, list nu
 test('HTML document retains the captured snapshot after later editor changes',()=>{
  const x=documentFixture(),snapshot=x.capture();x.body.root.children[0].textContent='后续修改';x.metadata.root.children[0].textContent='后续标题';
  const html=new TextDecoder().decode(snapshot.bytes);assert(html.includes('完整正文'));assert(!html.includes('后续修改'));assert(html.includes('合成文章'));assert(!html.includes('后续标题'));
+});
+test('HTML document downloads keep the same table bytes after a workbench scroll shell is added',()=>{
+ const x=documentFixture(),table=x.body.element('table','末列截止信息',{'font-size':'11px','border-collapse':'collapse'});table.setAttribute('width','90%');
+ const before=x.capture(),shell=new Element('div',x.body.root.ownerDocument);shell.setAttribute('data-moli-table-preview','scroll');shell.setAttribute('tabindex','0');shell.setAttribute('title','左右滚动');
+ x.body.root.replaceChildren(x.body.root.children[0],shell);shell.appendChild(table);assert.deepEqual(x.capture().bytes,before.bytes);
 });
 test('HTML document filenames are portable and fit composed and decomposed Unicode byte budgets',()=>{
  for(const title of ['<>:"/\\|?*\u0001\u007f ...','é'.repeat(500),'🧭𠮷'.repeat(250),' ...']){

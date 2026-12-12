@@ -160,6 +160,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .article-content pre { overflow-x: auto; margin: 22px 0; padding: 17px; color: #d9e8ec; background: #1c2a36; border-radius: 5px; font: 11px/1.75 var(--mono); }
 .article-content pre code { padding: 0; color: inherit; background: none; }
 .article-content table { width: 100%; margin: 22px 0; border-collapse: collapse; font-family: var(--ui); font-size: 11px; }
+.article-content [data-moli-table-preview="scroll"] { max-width: 100%; overflow-x: auto; }
+.article-content > [data-moli-table-preview="scroll"]:first-child > table { margin-top: 0; }
+.article-content [data-moli-table-preview="scroll"][tabindex]::after { content: "左右滚动查看完整表格 · ← →"; display: block; position: sticky; left: 0; width: fit-content; max-width: 100%; margin: -12px 0 8px; color: #527b83; font: 10px/1.6 var(--ui); }
+.article-content [data-moli-table-preview="scroll"]:focus-visible { outline: 2px solid var(--aqua-dark); outline-offset: -2px; }
 .article-content th, .article-content td { padding: 9px 7px; text-align: left; border-bottom: 1px solid #dce7e9; }
 .article-content th { color: var(--article-accent, #278e99); background: var(--article-soft, #eef8f8); }
 .article-content img { display: block; max-width: 100%; height: auto; margin: 22px auto; }

@@ -81,6 +81,12 @@
       if (element.tagName === 'LI') preserveMarker(element, target, style, readStyle);
       if (/^H[12]$/.test(element.tagName) || element.classList.contains('insert-note')) addDecoration(element, target, readStyle);
     });
+    // Preview scrolling and its keyboard/help attributes belong to the
+    // workbench. Only the cloned shell is removed, after every native table
+    // and cell has retained its resolved styles and semantic attributes.
+    for (const element of copies) {
+      if (element.getAttribute('data-moli-table-preview') === 'scroll') element.replaceWith(...element.childNodes);
+    }
     copy.style.setProperty('max-width', '100%');
     return { element: copy, html: copy.outerHTML };
   }

@@ -66,6 +66,7 @@ const articlePreview = $('#articlePreview');
 const articleTitle = $('#articleTitle');
 const authorInput = $('#authorInput');
 const digestInput = $('#digestInput');
+const tablePreview = MoliTablePreview.create(articleContent);
 const articleOutline = MoliArticleOutline.create({ button: $('#outlineButton'), dialog: $('#outlineModal'),
   list: $('#outlineList'), count: $('#outlineCount'), empty: $('#outlineEmpty'), top: $('#outlineTop'), notice: $('#outlineNotice'),
   status: $('#outlineStatus'), preview: articlePreview, content: articleContent, title: articleTitle });
@@ -134,6 +135,7 @@ function render() {
   const rhythmMap = { compact: ['1.72', '12px'], relaxed: ['1.95', '18px'], airy: ['2.18', '26px'] };
   articlePreview.style.setProperty('--article-line-height', rhythmMap[state.rhythm][0]);
   articlePreview.style.setProperty('--paragraph-space', rhythmMap[state.rhythm][1]);
+  tablePreview.refresh();
   const reading = MoliReadingStats.measure(articleContent);
   $('#wordCount').textContent = reading ? `${reading.characters} 字 · 约 ${reading.minutes} 分钟阅读` : '字数统计暂不可用';
   updateStyleSelection();
