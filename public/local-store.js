@@ -53,6 +53,24 @@
       : '无法访问本地存储，未保存；请保留页面并复制内容备份';
   }
 
+  // Only explicit, unique IDs identify a removable record. Derived legacy IDs
+  // depend on array positions and must not shift underneath another page.
+  function draftDeletionTarget(loaded, id) {
+    const refuse = error => ({ ok: false, blocked: true, error });
+    if (loaded.unreadable || loaded.damaged || !Array.isArray(loaded.items))
+      return refuse('草稿批次无法完整核对，未删除；请先导出备份');
+    const ids = new Set();
+    for (const item of loaded.items) {
+      if (!item || typeof item.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(item.id)
+        || ids.has(item.id) || !normalizeDraft(item))
+        return refuse('草稿含旧式、重复或无效标识，未删除；请先导出备份');
+      ids.add(item.id);
+    }
+    const item = loaded.items.find(value => value.id === id);
+    if (!item) return refuse('这份草稿已不在列表，未删除；请刷新草稿箱后重选');
+    return { ok: true, snapshot: JSON.stringify(item) };
+  }
+
   function create(getStorage, defaults = {}) {
     const fallback = normalizeDocument({ version: 1, mode: 'write', markdown: '', ...defaults });
     const resultError = error => ({ ok: false, error: storageError(error) });
@@ -411,6 +429,22 @@
       try { await initialize('drafts'); return await transact('readwrite', (values, put) => appendDraft(values, put, document, title)); }
       catch (error) { return failed(error); }
     }
+    async function deleteDraft(id, expectedSnapshot) {
+      if (typeof id !== 'string' || typeof expectedSnapshot !== 'string') return failed(dataError());
+      try {
+        // Do not initialize/migrate here: every refusal must perform zero puts.
+        return await transact('readwrite', (values, put) => {
+          if (!metadata(values, 'drafts')) return { ok: false, blocked: true,
+            error: '请先重新打开草稿箱完成读取，再选择删除；原始记录未更改' };
+          const loaded = readHistory(values), target = draftDeletionTarget(loaded, id);
+          if (!target.ok) return target;
+          if (target.snapshot !== expectedSnapshot) return { ok: false, blocked: true, conflict: true,
+            error: '这份草稿在确认期间已变化，未删除；请刷新草稿箱后重选' };
+          put('drafts', JSON.stringify(loaded.items.filter(item => item.id !== id)));
+          return { ok: true };
+        });
+      } catch (error) { return failed(error); }
+    }
     async function exportData() {
       try {
         const raw = legacy.exportData();
@@ -421,8 +455,8 @@
         return { ok: true, data: { ...raw.data, version: 2, records } };
       } catch (error) { return failed(error); }
     }
-    return { readDocument, readDrafts, saveDocument, saveDraft, exportData,
+    return { readDocument, readDrafts, saveDocument, saveDraft, deleteDraft, exportData,
       readWechatDraft, claimWechatDraft, completeWechatDraft, releaseWechatDraft };
   }
-  return { create, createShared, mergeDocuments, normalizeDocument, normalizeDraft };
+  return { create, createShared, mergeDocuments, normalizeDocument, normalizeDraft, draftDeletionTarget };
 });

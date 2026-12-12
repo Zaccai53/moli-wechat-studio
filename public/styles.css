@@ -387,7 +387,10 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
 .draft-item > div { min-width: 0; overflow-wrap: anywhere; }
 .draft-search input:focus-visible { outline: 3px solid rgba(58, 174, 187, .25); outline-offset: 2px; }
 
-.draft-item-actions { display: flex; align-items: center; gap: 6px; }
+.draft-item-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+#draftDeleteTitle { overflow-wrap: anywhere; }
+#draftDeleteStatus { font-size: 12px; line-height: 1.7; color: var(--ink-soft); }
+#draftDeleteModal .modal-actions { flex-wrap: wrap; }
 .draft-preview-card h2 { overflow-wrap: anywhere; }
 .draft-preview-summary, #draftPreviewStatus { color: var(--ink-soft); font-size: 11px; line-height: 1.7; }
 .draft-preview-details { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-soft); font: 11px/1.7 var(--mono); }

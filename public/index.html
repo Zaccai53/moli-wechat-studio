@@ -304,6 +304,21 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
     </div>
   </dialog>
 
+  <dialog class="modal" id="draftDeleteModal" aria-labelledby="draftDeleteTitle" aria-describedby="draftDeleteLead">
+    <div class="modal-card">
+      <button class="modal-close" data-close-modal aria-label="取消删除">×</button>
+      <span class="modal-kicker">REMOVE LOCAL DRAFT</span><h2 id="draftDeleteTitle">删除本地草稿</h2>
+      <p id="draftDeleteSummary" class="draft-preview-summary"></p>
+      <p class="modal-lead" id="draftDeleteLead">仅从本地草稿箱移除这份记录，无法在此撤销。不改变本页文章或公众号发布记录；已导出的备份仍会保留原稿。</p>
+      <p id="draftDeleteStatus" role="status" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button class="button button-ghost" type="button" data-close-modal autofocus>取消</button>
+        <button class="button button-ghost" id="exportBeforeDraftDelete" type="button">先导出备份</button>
+        <button class="button button-primary" id="confirmDraftDelete" type="button">确认删除这份草稿</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="modal" id="backupDraftModal" aria-labelledby="backupDraftModalTitle" aria-describedby="backupDraftLead">
     <div class="modal-card modal-wide backup-draft-card">
       <button class="modal-close" data-close-modal aria-label="关闭备份文章选择">×</button>

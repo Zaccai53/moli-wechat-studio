@@ -45,6 +45,8 @@ let replaceCurrentAll = false;
 let editorReady = false;
 let draftsSession = 0;
 let draftPreviewSession = 0;
+let draftDeletion = null;
+let deletingDraft = false;
 let draftsView = { drafts: [], issue: '', ready: false, unreadable: false };
 let restoringDraft = false;
 let localDraftSave = null;
@@ -721,9 +723,10 @@ async function publishToWechat(event) {
 }
 
 function updateDraftActions() {
-  const busy = Boolean(localDraftSave) || restoringDraft || markdownReplacement;
+  const busy = Boolean(localDraftSave) || restoringDraft || markdownReplacement || deletingDraft;
   $('#saveLocalDraftButton').disabled = busy;
   $$('#draftList [data-draft-id]').forEach(button => { button.disabled = busy; });
+  $$('#draftList [data-draft-delete-id]').forEach(button => { button.disabled = busy; });
 }
 
 async function saveLocalDraft() {
@@ -772,12 +775,17 @@ function renderDraftList() {
   $('#draftList').innerHTML = warning + (visible.length ? visible.map(draft => `
     <div class="draft-item">
       <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
-      <div class="draft-item-actions"><button type="button" data-draft-preview-id="${escapeHtml(draft.id)}">查看</button><button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button></div>
+      <div class="draft-item-actions"><button type="button" data-draft-preview-id="${escapeHtml(draft.id)}">查看</button><button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button><button type="button" data-draft-delete-id="${escapeHtml(draft.id)}">删除</button></div>
     </div>`).join('') : `<div class="empty-drafts">${unreadable ? '请稍后重新打开草稿箱，或导出备份保留原始记录。' : drafts.length ? '没有匹配的草稿标题。请更换关键词或清空查找。' : '还没有本地草稿。点击“保存当前为草稿”，或在编辑时按 ⌘S 保存一份。'}</div>`);
   updateDraftActions();
 }
 
 async function showDrafts() {
+  if ($('#draftDeleteModal').open && !deletingDraft) {
+    draftDeletion = null;
+    $('#confirmDraftDelete').disabled = true;
+    $('#draftDeleteStatus').textContent = '草稿箱已刷新，请返回后重新选择要删除的草稿';
+  }
   if ($('#draftPreviewModal').open) {
     draftPreviewSession += 1;
     clearDraftPreview();
@@ -800,6 +808,53 @@ async function showDrafts() {
   if (session !== draftsSession || !$('#draftsModal').open) return;
   draftsView = { ...result, ready: true };
   renderDraftList();
+}
+
+function showDraftDelete(id) {
+  if (!$('#draftsModal').open || !draftsView.ready || deletingDraft || restoringDraft || localDraftSave || markdownReplacement) return;
+  const target = MoliLocalStore.draftDeletionTarget(draftsView, id);
+  const draft = draftsView.drafts.find(item => item.id === id);
+  draftDeletion = target.ok ? { id, snapshot: target.snapshot } : null;
+  $('#draftDeleteTitle').textContent = draft?.title || '删除本地草稿';
+  $('#draftDeleteSummary').textContent = draft?.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '保存时间未知';
+  $('#draftDeleteStatus').textContent = target.ok ? '请确认要删除这份草稿。也可取消后先查看源稿。' : target.error;
+  $('#confirmDraftDelete').disabled = !target.ok;
+  if (!$('#draftDeleteModal').open) $('#draftDeleteModal').showModal();
+}
+
+async function confirmDraftDelete() {
+  if (!draftDeletion || deletingDraft || !$('#draftDeleteModal').open) return;
+  const target = draftDeletion;
+  deletingDraft = true;
+  const controls = $$('#draftDeleteModal button');
+  controls.forEach(button => { button.disabled = true; });
+  $('#draftDeleteStatus').textContent = '正在核对并删除；请稍候…';
+  updateDraftActions();
+  try {
+    const result = await localStore.deleteDraft(target.id, target.snapshot);
+    if (!$('#draftDeleteModal').open || draftDeletion !== target) return;
+    if (!result.ok) {
+      if (result.blocked) draftDeletion = null;
+      $('#draftDeleteStatus').textContent = result.error || '删除未完成，原始记录已保留；请重试或导出备份';
+      return;
+    }
+    const returnFocus = document.activeElement === $('#confirmDraftDelete');
+    $('#draftDeleteModal').close();
+    if ($('#draftsModal').open) {
+      await showDrafts();
+      if (returnFocus && $('#draftsModal').open && document.activeElement === document.body)
+        $('#draftSearchInput').focus({ preventScroll: true });
+    }
+    toast('已从本地草稿箱删除；本页文章及发布记录未更改');
+  } catch {
+    if ($('#draftDeleteModal').open && draftDeletion === target)
+      $('#draftDeleteStatus').textContent = '删除未完成，请重新读取草稿箱核对后重试或导出备份';
+  } finally {
+    deletingDraft = false;
+    controls.forEach(button => { button.disabled = false; });
+    $('#confirmDraftDelete').disabled = !draftDeletion;
+    updateDraftActions();
+  }
 }
 
 function clearDraftPreview() {
@@ -1007,6 +1062,7 @@ $('#keepPageChanges').addEventListener('click', () => resolveSaveConflict(async 
 $('#helpButton').addEventListener('click', () => toast('导入或粘贴内容 → 选择风格 → 复制到公众号，或连接接口保存草稿'));
 $$('[data-close-modal]').forEach(button => button.addEventListener('click', () => {
   const dialog = button.closest('dialog');
+  if (dialog.id === 'draftDeleteModal' && deletingDraft) return;
   if (dialog.id === 'publishModal') cancelPublishOperation();
   dialog.close();
 }));
@@ -1019,11 +1075,20 @@ $('#draftsModal').addEventListener('close', () => {
     draftsSession += 1;
     draftPreviewSession += 1;
     if ($('#draftPreviewModal').open) $('#draftPreviewModal').close();
+    if ($('#draftDeleteModal').open) $('#draftDeleteModal').close();
     clearDraftPreview();
   }
 });
 $('#draftPreviewModal').addEventListener('close', () => {
   if (!$('#draftPreviewModal').open) { draftPreviewSession += 1; clearDraftPreview(); }
+});
+$('#draftDeleteModal').addEventListener('close', () => { if (!$('#draftDeleteModal').open) draftDeletion = null; });
+$('#draftDeleteModal').addEventListener('cancel', event => { if (deletingDraft) event.preventDefault(); });
+$('#confirmDraftDelete').addEventListener('click', confirmDraftDelete);
+$('#exportBeforeDraftDelete').addEventListener('click', () => exportLocalData());
+$('#draftList').addEventListener('click', event => {
+  const button = event.target.closest('[data-draft-delete-id]');
+  if (button) showDraftDelete(button.dataset.draftDeleteId);
 });
 $('#draftList').addEventListener('click', event => {
   const button = event.target.closest('[data-draft-preview-id]');
@@ -1031,7 +1096,7 @@ $('#draftList').addEventListener('click', event => {
 });
 $('#draftList').addEventListener('click', async event => {
   const button = event.target.closest('[data-draft-id]');
-  if (!button || restoringDraft || localDraftSave || markdownReplacement) return;
+  if (!button || restoringDraft || localDraftSave || markdownReplacement || deletingDraft) return;
   const revision = contentRevision, session = draftsSession, id = button.dataset.draftId;
   restoringDraft = true; button.disabled = true;
   updateDraftActions();
@@ -1066,7 +1131,7 @@ $('#draftList').addEventListener('click', async event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!$('#draftPreviewModal').open) saveLocalDraft(); }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!$('#draftPreviewModal').open && !$('#draftDeleteModal').open) saveLocalDraft(); }
 });
 const stylePanel = $('#stylePanel'), styleToggle = $('#styleToggle');
 const narrowStylePanel = window.matchMedia('(max-width: 1180px)');
