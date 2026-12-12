@@ -355,6 +355,25 @@ function exportMarkdown() {
   }
 }
 
+function exportHtml() {
+  if (!editorReady) return;
+  let url, link;
+  try {
+    const exported = MoliArticleExport.captureDocument({ metadata: $('#articleMeta'), content: articleContent,
+      title: articleTitle.textContent, contentWidth: state.contentWidth });
+    url = URL.createObjectURL(new Blob([exported.bytes], { type: 'text/html;charset=utf-8' }));
+    link = document.createElement('a');
+    link.href = url; link.download = exported.filename;
+    document.body.appendChild(link); link.click();
+    toast('已导出当前排版成稿；外链图片仍需联网读取');
+  } catch (error) {
+    toast(error.message || 'HTML 导出失败，请保留本页内容后重试', 'error');
+  } finally {
+    link?.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 async function importWechatArticle() {
   if ($('#importButton').disabled) return;
   const url = $('#repostUrl').value.trim();
@@ -813,6 +832,7 @@ $('#railDrafts').addEventListener('click', showDrafts);
 $('#saveLocalDraftButton').addEventListener('click', saveLocalDraft);
 $('#exportLocalButton').addEventListener('click', exportLocalData);
 $('#exportMarkdownButton').addEventListener('click', exportMarkdown);
+$('#exportHtmlButton').addEventListener('click', exportHtml);
 $('#importBackupButton').addEventListener('click', () => $('#backupFileInput').click());
 $('#backupFileInput').addEventListener('change', importBackupArticle);
 $('#loadSavedDocument').addEventListener('click', () => resolveSaveConflict(loadSavedDocument));

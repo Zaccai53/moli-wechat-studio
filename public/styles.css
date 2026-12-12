@@ -125,6 +125,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .preview-header > div:first-child, .style-header > div:first-child { display: flex; flex-direction: column; gap: 3px; }
 .eyebrow { color: var(--muted); font: 8px var(--mono); letter-spacing: .13em; text-transform: uppercase; }
 .preview-header strong, .style-header strong { font-size: 13px; }
+#exportHtmlButton { flex: none; margin-left: 8px; padding: 7px; font-size: 11px; white-space: nowrap; }
 .device-switch { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #edf3f5; }
 .device-switch button { display: grid; place-items: center; width: 29px; height: 25px; border-radius: 5px; color: var(--muted); background: transparent; }
 .device-switch button.active { color: var(--ink); background: #fff; box-shadow: 0 2px 6px rgba(40,70,84,.1); }

@@ -84,5 +84,38 @@
     copy.style.setProperty('max-width', '100%');
     return { element: copy, html: copy.outerHTML };
   }
-  return Object.freeze({ capture });
+  function captureDocument({ metadata, content, title, contentWidth = 100 }) {
+    if (!Number.isFinite(contentWidth) || contentWidth < 50 || contentWidth > 100) throw new Error('正文宽度无效');
+    const snapshots = [metadata, content].map(source => {
+      const snapshot = capture(source);
+      apply(source.ownerDocument.defaultView.getComputedStyle(source), snapshot.element, boxProperties);
+      return snapshot.element;
+    });
+    snapshots[1].style.setProperty('width', `${contentWidth}%`);
+    snapshots[1].style.setProperty('margin-left', 'auto');
+    snapshots[1].style.setProperty('margin-right', 'auto');
+    const escape = value => String(value).replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+    const html = `<!doctype html>\n<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${escape(title)}</title>
+<style>html{color-scheme:light;background:#eef2f3}body{margin:0;padding:24px 0}main{box-sizing:border-box;width:100%;max-width:680px;margin:0 auto;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}a{overflow-wrap:anywhere}@media print{html,body{background:#fff}body{padding:0}main{max-width:none}}</style>
+</head><body><main>${snapshots.map(element => element.outerHTML).join('')}</main></body></html>\n`;
+    const encoder = new TextEncoder(), bytes = encoder.encode(html);
+    if (html.includes('\u0000') || new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes) !== html) {
+      throw new Error('文章含无效 Unicode 字符，请保留本页内容');
+    }
+    const portable = String(title).replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/g, '_').trim();
+    let label = '';
+    for (const character of portable) {
+      const candidate = label + character;
+      if (encoder.encode(candidate).length > 180 || encoder.encode(candidate.normalize('NFD')).length > 180) break;
+      label = candidate;
+    }
+    label = label.replace(/[. ]+$/, '') || '未命名文章';
+    return { bytes, filename: `墨流-${label}.html` };
+  }
+  return Object.freeze({ capture, captureDocument });
 });

@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {capture}=require('../public/article-export.js');
+const {capture,captureDocument}=require('../public/article-export.js');
 const escape=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 class Style {
  constructor(values={}){this.values={...values}}
@@ -51,4 +51,62 @@ test('article export fails before changing the source when style access is unava
 
 test('article export preserves marker styling and native list numbering without recoloring the item text',()=>{
  const f=fixture(),list=f.element('ol','');list.setAttribute('start','3');list.children=[];const li=new Element('li',f.root.ownerDocument,['第三条']);li.computed={display:'list-item','list-style-type':'decimal',color:'rgb(1, 2, 3)','font-weight':'400'};li.marker={color:'rgb(4, 5, 6)','font-weight':'700'};list.appendChild(li);const r=capture(f.root),exported=r.element.children[0];assert.equal(exported.attrs.start,'3');assert.equal(exported.children[0].style.getPropertyValue('color'),'rgb(4, 5, 6)');assert.equal(exported.children[0].children[0].style.getPropertyValue('color'),'rgb(1, 2, 3)');assert.equal(exported.textContent,'第三条');assert.equal(list.children[0].children[0],'第三条');
+});
+
+function documentFixture(title='合成文章 🧭') {
+ const body=fixture(),metadata=fixture();
+ metadata.element('h1',title,{'font-size':'25px',color:'rgb(34, 43, 53)'});
+ metadata.element('p','2026年12月12日 作者 <合成>',{'font-size':'10px'});
+ metadata.root.computed['padding-left']='25px';
+ body.element('p','完整正文 𠮷 e\u0301',{'line-height':'31.2px'});
+ return {body,metadata,title,capture(options={}){return captureDocument({metadata:metadata.root,content:body.root,title,...options})}};
+}
+test('HTML document is independently parseable with UTF-8 title, author, body and resolved formatting',()=>{
+ const x=documentFixture(),originals=[x.metadata.root.outerHTML,x.body.root.outerHTML],result=x.capture({contentWidth:88});
+ const html=new TextDecoder('utf-8',{fatal:true}).decode(result.bytes),parsed=require('parse5').parse(html);
+ const nodes=[];(function walk(node){nodes.push(node);for(const child of node.childNodes||[])walk(child)})(parsed);
+ const text=tag=>{const node=nodes.find(n=>n.tagName===tag);return (node?.childNodes||[]).map(n=>n.value||'').join('')};
+ assert.equal(text('title'),x.title);assert.equal(text('h1'),x.title);
+ assert(html.includes('作者 &lt;合成&gt;'));assert(html.includes('完整正文 𠮷 e\u0301'));
+ assert(html.includes('width:88%'));assert(html.includes('padding-left:25px'));assert(html.includes('line-height:31.2px'));
+ assert.deepEqual([x.metadata.root.outerHTML,x.body.root.outerHTML],originals);
+ assert.equal(result.filename,'墨流-合成文章 🧭.html');
+});
+test('HTML document escapes document-title markup instead of introducing head elements',()=>{
+ const x=documentFixture('</title><script>unsafe</script> & "字"');
+ const html=new TextDecoder().decode(x.capture().bytes),parsed=require('parse5').parse(html),all=[];
+ (function walk(node){all.push(node);for(const child of node.childNodes||[])walk(child)})(parsed);
+ assert.equal(all.filter(n=>n.tagName==='script').length,0);assert.equal(all.filter(n=>n.tagName==='title').length,1);
+ const title=all.find(n=>n.tagName==='title');assert.equal(title.childNodes[0].value,x.title);
+ assert.match(html,/default-src 'none'; img-src https: http:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'/);
+ assert.equal(all.filter(n=>n.tagName==='link').length,0);
+});
+test('HTML document keeps external images and links, native table spans, list numbering and note decoration',()=>{
+ const x=documentFixture(),image=x.body.element('img',''),link=x.body.element('a','原文'),cell=x.body.element('td','跨行'),list=x.body.element('ol','编号'),note=x.body.element('div','声明');
+ image.setAttribute('src','https://example.invalid/synthetic.png');link.setAttribute('href','https://example.invalid/article');cell.setAttribute('rowspan','0');list.setAttribute('start','7');list.setAttribute('reversed','');
+ note.setAttribute('class','insert-note');note.pseudo={content:JSON.stringify('编者按'),display:'block'};
+ const html=new TextDecoder().decode(x.capture().bytes);
+ for(const value of ['src="https://example.invalid/synthetic.png"','href="https://example.invalid/article"','rowspan="0"','start="7"','reversed=""','编者按','声明'])assert(html.includes(value),value);
+});
+test('HTML document retains the captured snapshot after later editor changes',()=>{
+ const x=documentFixture(),snapshot=x.capture();x.body.root.children[0].textContent='后续修改';x.metadata.root.children[0].textContent='后续标题';
+ const html=new TextDecoder().decode(snapshot.bytes);assert(html.includes('完整正文'));assert(!html.includes('后续修改'));assert(html.includes('合成文章'));assert(!html.includes('后续标题'));
+});
+test('HTML document filenames are portable and fit composed and decomposed Unicode byte budgets',()=>{
+ for(const title of ['<>:"/\\|?*\u0001\u007f ...','é'.repeat(500),'🧭𠮷'.repeat(250),' ...']){
+  const result=documentFixture(title).capture(),label=result.filename.slice(3,-5);
+  assert(result.filename.startsWith('墨流-'));assert(result.filename.endsWith('.html'));assert(!/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/.test(result.filename));
+  assert(Buffer.byteLength(label)<=180);assert(Buffer.byteLength(label.normalize('NFD'))<=180);assert(!/[. ]$/.test(label));assert(!/[\ud800-\udbff]$/.test(label));
+ }
+ assert.equal(documentFixture(' ...').capture().filename,'墨流-未命名文章.html');
+});
+test('HTML document refuses unencodable Unicode and NUL instead of silently changing source text',()=>{
+ for(const invalid of ['\ud800','\udc00','\u0000']){
+  const x=documentFixture();x.body.root.children[0].textContent='保留'+invalid;const before=x.body.root.outerHTML;assert.throws(()=>x.capture(),/Unicode/);assert.equal(x.body.root.outerHTML,before);
+  assert.throws(()=>documentFixture('标题'+invalid).capture(),/Unicode/);
+ }
+});
+test('HTML document refuses unavailable styles or invalid widths before creating a file',()=>{
+ const x=documentFixture();for(const contentWidth of [NaN,Infinity,'88',0,101])assert.throws(()=>x.capture({contentWidth}),/宽度/);
+ x.metadata.root.ownerDocument.defaultView=null;assert.throws(()=>x.capture(),/样式/);
 });
