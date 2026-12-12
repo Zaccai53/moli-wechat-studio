@@ -5,7 +5,7 @@
   'use strict';
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const has = (value, key) => object(value) && Object.hasOwn(value, key);
-  function titleOf(document) { return document.mode === 'repost' ? document.importedMeta?.title || '转载文章' : Markdown.documentTitle(document.markdown) || '未命名文章'; }
+  function titleOf(document) { return document.mode === 'repost' && document.importedHtml ? document.importedMeta?.title || '转载文章' : Markdown.documentTitle(document.markdown) || '未命名文章'; }
   function inspect(text) {
     let backup;
     try { backup = JSON.parse(text); } catch { throw Error('备份不是有效的 JSON 文件'); }
@@ -45,8 +45,9 @@
       if (!entry?.document) return;
       summary.textContent = `${entry.kind}：${entry.title}${entry.savedAt ? ` · ${new Date(entry.savedAt).toLocaleString('zh-CN')}` : ''}`;
       const value = entry.document;
-      source.value = value.mode === 'write' ? value.markdown : value.importedHtml;
-      details.textContent = `文章标题：${titleOf(value)}\n模式：${value.mode === 'write' ? 'Markdown创作' : '转载HTML源稿'}\n作者：${value.author || '未署名'}\n摘要：${value.digest || '无'}\n风格：${value.theme}／${value.rhythm}／${value.fontSize}px／${value.contentWidth}%\n编者按（${value.position === 'bottom' ? '文末' : '文首'}）：${value.insertContent || '无'}\n来源：${value.importedMeta?.sourceUrl || '无'}\n原作者：${value.importedMeta?.author || '无'}\n原摘要：${value.importedMeta?.digest || '无'}`;
+      const repostBody = value.mode === 'repost' && Boolean(value.importedHtml);
+      source.value = repostBody ? value.importedHtml : value.markdown;
+      details.textContent = `文章标题：${titleOf(value)}\n模式：${repostBody ? '转载HTML源稿' : value.mode === 'repost' ? '转载尚无HTML，当前正文为Markdown' : 'Markdown创作'}\n作者：${value.author || '未署名'}\n摘要：${value.digest || '无'}\n风格：${value.theme}／${value.rhythm}／${value.fontSize}px／${value.contentWidth}%\n编者按（${value.position === 'bottom' ? '文末' : '文首'}）：${value.insertContent || '无'}\n来源：${value.importedMeta?.sourceUrl || '无'}\n原作者：${value.importedMeta?.author || '无'}\n原摘要：${value.importedMeta?.digest || '无'}`;
       confirm.disabled = saving;
     }
     function close() { dialog.close(); }
