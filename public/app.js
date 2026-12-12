@@ -44,6 +44,7 @@ let saveConflict = null;
 let replaceCurrentAll = false;
 let editorReady = false;
 let draftsSession = 0;
+let draftPreviewSession = 0;
 let draftsView = { drafts: [], issue: '', ready: false, unreadable: false };
 let restoringDraft = false;
 let localDraftSave = null;
@@ -771,12 +772,17 @@ function renderDraftList() {
   $('#draftList').innerHTML = warning + (visible.length ? visible.map(draft => `
     <div class="draft-item">
       <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
-      <button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button>
+      <div class="draft-item-actions"><button type="button" data-draft-preview-id="${escapeHtml(draft.id)}">查看</button><button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button></div>
     </div>`).join('') : `<div class="empty-drafts">${unreadable ? '请稍后重新打开草稿箱，或导出备份保留原始记录。' : drafts.length ? '没有匹配的草稿标题。请更换关键词或清空查找。' : '还没有本地草稿。点击“保存当前为草稿”，或在编辑时按 ⌘S 保存一份。'}</div>`);
   updateDraftActions();
 }
 
 async function showDrafts() {
+  if ($('#draftPreviewModal').open) {
+    draftPreviewSession += 1;
+    clearDraftPreview();
+    $('#draftPreviewStatus').textContent = '草稿箱已刷新，请返回草稿箱重新选择要查看的草稿';
+  }
   const session = ++draftsSession;
   const opening = !$('#draftsModal').open;
   if (opening) $('#draftSearchInput').value = '';
@@ -794,6 +800,45 @@ async function showDrafts() {
   if (session !== draftsSession || !$('#draftsModal').open) return;
   draftsView = { ...result, ready: true };
   renderDraftList();
+}
+
+function clearDraftPreview() {
+  $('#draftPreviewTitle').textContent = '草稿源稿预览';
+  $('#draftPreviewSummary').textContent = '';
+  $('#draftPreviewDetails').textContent = '';
+  $('#draftPreviewSource').value = '';
+  $('#draftPreviewSourceLabel').textContent = '完整源稿（只读）';
+  $('#draftPreviewStatus').textContent = '';
+}
+
+async function showDraftPreview(id) {
+  if (!$('#draftsModal').open) return;
+  const ticket = ++draftPreviewSession, session = draftsSession;
+  clearDraftPreview();
+  $('#draftPreviewStatus').textContent = '正在读取这份草稿…';
+  if (!$('#draftPreviewModal').open) $('#draftPreviewModal').showModal();
+  let result;
+  try { result = await localStore.readDrafts(); }
+  catch { result = { drafts: [], unreadable: true, issue: '草稿暂时无法读取，原始记录已保留；请关闭后重试或导出备份' }; }
+  if (ticket !== draftPreviewSession || session !== draftsSession
+    || !$('#draftsModal').open || !$('#draftPreviewModal').open) return;
+  const draft = !result.unreadable && result.drafts.find(item => item.id === id);
+  if (!draft) {
+    $('#draftPreviewStatus').textContent = result.issue || '这份草稿已不在当前列表，请关闭预览并刷新草稿箱后重选';
+    return;
+  }
+  const saved = draft.document, repost = saved.mode === 'repost';
+  $('#draftPreviewTitle').textContent = draft.title;
+  $('#draftPreviewSummary').textContent = `${repost ? '转载' : '创作'} · ${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '保存时间未知'}`;
+  const details = [`作者：${saved.author || '未填写'}`, `摘要：${saved.digest || '未填写'}`];
+  if (repost && saved.importedMeta) details.push(`原文标题：${saved.importedMeta.title || '未填写'}`,
+    `原作者：${saved.importedMeta.author || '未填写'}`, `原文摘要：${saved.importedMeta.digest || '未填写'}`,
+    `来源：${saved.importedMeta.sourceUrl || '未填写'}`);
+  if (saved.insertContent) details.push(`编者按（${saved.position === 'bottom' ? '文末' : '文首'}）：${saved.insertContent}`);
+  $('#draftPreviewDetails').textContent = details.join('\n');
+  $('#draftPreviewSourceLabel').textContent = repost ? '转载 HTML 源稿（只读，不加载图片）' : 'Markdown 源稿（只读）';
+  $('#draftPreviewSource').value = repost ? saved.importedHtml : saved.markdown;
+  $('#draftPreviewStatus').textContent = [result.issue, '只读查看，本页未替换。关闭后可在草稿箱另行选择“恢复”。'].filter(Boolean).join(' ');
 }
 
 async function importBackupArticle() {
@@ -969,7 +1014,21 @@ $('#publishModal').addEventListener('cancel', cancelPublishOperation);
 $('#publishModal').addEventListener('close', () => {
   if (!$('#publishModal').open) cancelPublishOperation();
 });
-$('#draftsModal').addEventListener('close', () => { if (!$('#draftsModal').open) draftsSession += 1; });
+$('#draftsModal').addEventListener('close', () => {
+  if (!$('#draftsModal').open) {
+    draftsSession += 1;
+    draftPreviewSession += 1;
+    if ($('#draftPreviewModal').open) $('#draftPreviewModal').close();
+    clearDraftPreview();
+  }
+});
+$('#draftPreviewModal').addEventListener('close', () => {
+  if (!$('#draftPreviewModal').open) { draftPreviewSession += 1; clearDraftPreview(); }
+});
+$('#draftList').addEventListener('click', event => {
+  const button = event.target.closest('[data-draft-preview-id]');
+  if (button) showDraftPreview(button.dataset.draftPreviewId);
+});
 $('#draftList').addEventListener('click', async event => {
   const button = event.target.closest('[data-draft-id]');
   if (!button || restoringDraft || localDraftSave || markdownReplacement) return;
@@ -1007,7 +1066,7 @@ $('#draftList').addEventListener('click', async event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveLocalDraft(); }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (!$('#draftPreviewModal').open) saveLocalDraft(); }
 });
 const stylePanel = $('#stylePanel'), styleToggle = $('#styleToggle');
 const narrowStylePanel = window.matchMedia('(max-width: 1180px)');

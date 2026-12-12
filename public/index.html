@@ -290,6 +290,20 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
     </div>
   </dialog>
 
+  <dialog class="modal" id="draftPreviewModal" aria-labelledby="draftPreviewTitle" aria-describedby="draftPreviewLead">
+    <div class="modal-card modal-wide draft-preview-card">
+      <button class="modal-close" data-close-modal aria-label="关闭草稿预览">×</button>
+      <span class="modal-kicker">DRAFT SOURCE</span><h2 id="draftPreviewTitle">草稿源稿预览</h2>
+      <p class="modal-lead" id="draftPreviewLead">先核对保存的源稿，再决定是否恢复。此处只读，不替换本页，不渲染 HTML 或加载外链图片。</p>
+      <p class="draft-preview-summary" id="draftPreviewSummary"></p>
+      <pre class="draft-preview-details" id="draftPreviewDetails"></pre>
+      <label class="field-label" id="draftPreviewSourceLabel" for="draftPreviewSource">完整源稿（只读）</label>
+      <textarea id="draftPreviewSource" readonly spellcheck="false"></textarea>
+      <p id="draftPreviewStatus" role="status" aria-live="polite"></p>
+      <div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>返回草稿箱</button></div>
+    </div>
+  </dialog>
+
   <dialog class="modal" id="backupDraftModal" aria-labelledby="backupDraftModalTitle" aria-describedby="backupDraftLead">
     <div class="modal-card modal-wide backup-draft-card">
       <button class="modal-close" data-close-modal aria-label="关闭备份文章选择">×</button>

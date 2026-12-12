@@ -386,3 +386,9 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
 #draftSearchCount { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
 .draft-item > div { min-width: 0; overflow-wrap: anywhere; }
 .draft-search input:focus-visible { outline: 3px solid rgba(58, 174, 187, .25); outline-offset: 2px; }
+
+.draft-item-actions { display: flex; align-items: center; gap: 6px; }
+.draft-preview-card h2 { overflow-wrap: anywhere; }
+.draft-preview-summary, #draftPreviewStatus { color: var(--ink-soft); font-size: 11px; line-height: 1.7; }
+.draft-preview-details { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-soft); font: 11px/1.7 var(--mono); }
+#draftPreviewSource { display: block; width: 100%; min-height: 220px; max-height: 45vh; resize: vertical; padding: 11px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--ink); background: white; font: 12px/1.7 var(--mono); }
