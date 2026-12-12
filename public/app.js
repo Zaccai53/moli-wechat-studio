@@ -46,6 +46,7 @@ let editorReady = false;
 let draftsSession = 0;
 let restoringDraft = false;
 let localDraftSave = null;
+let backupImportInFlight = false;
 let conflictActionInFlight = false;
 const editCounts = { mode: 0, theme: 0, rhythm: 0, fontSize: 0, contentWidth: 0 };
 let acknowledgedEdits = { ...editCounts };
@@ -633,6 +634,34 @@ async function showDrafts() {
   updateDraftActions();
 }
 
+async function importBackupArticle() {
+  if (backupImportInFlight || !editorReady) return;
+  const input = $('#backupFileInput'), file = input.files?.[0];
+  if (!file) return;
+  const button = $('#importBackupButton'), label = button.textContent;
+  backupImportInFlight = true;
+  button.disabled = true; input.disabled = true;
+  button.textContent = '正在导入…'; button.setAttribute('aria-busy', 'true');
+  try {
+    const document = MoliBackupDocument.read(await MoliTextFile.readTextFile(file));
+    if (document.importedHtml) document.importedHtml = sanitizeImportedHtml(document.importedHtml, document.importedMeta?.sourceUrl);
+    const title = document.mode === 'repost' ? document.importedMeta?.title || '转载文章' : getTitleFromMarkdown(document.markdown);
+    const result = await localStore.saveDraft(document, `备份：${title}`);
+    if (!result.ok) { toast(result.error || '备份文章未能保存，请保留原文件重试', 'error'); return; }
+    if ($('#draftsModal').open) {
+      try { await showDrafts(); }
+      catch { toast('文章已导入，请重新打开本地草稿查看'); return; }
+    }
+    toast('备份文章已加入本地草稿，本页内容未替换');
+  } catch (error) {
+    toast(error.message || '备份读取失败，请保留原文件重试', 'error');
+  } finally {
+    backupImportInFlight = false;
+    button.disabled = false; input.disabled = false; input.value = '';
+    button.textContent = label; button.removeAttribute('aria-busy');
+  }
+}
+
 async function exportLocalData() {
   const currentPage = MoliLocalStore.normalizeDocument(documentSnapshot());
   const result = await localStore.exportData();
@@ -751,6 +780,8 @@ $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
 $('#saveLocalDraftButton').addEventListener('click', saveLocalDraft);
 $('#exportLocalButton').addEventListener('click', exportLocalData);
+$('#importBackupButton').addEventListener('click', () => $('#backupFileInput').click());
+$('#backupFileInput').addEventListener('change', importBackupArticle);
 $('#loadSavedDocument').addEventListener('click', () => resolveSaveConflict(loadSavedDocument));
 $('#saveConflictDraft').addEventListener('click', () => resolveSaveConflict(saveLocalDraft));
 $('#keepPageChanges').addEventListener('click', () => resolveSaveConflict(async () => {

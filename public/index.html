@@ -255,7 +255,10 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
       <div class="draft-actions">
         <button class="button button-primary" id="saveLocalDraftButton" type="button">保存当前为草稿</button>
         <button class="button button-ghost" id="exportLocalButton" type="button">导出本地备份</button>
+        <button class="button button-ghost" id="importBackupButton" type="button">导入备份文章</button>
+        <input id="backupFileInput" type="file" accept=".json,application/json" hidden>
       </div>
+      <p class="notice">备份文章先加入草稿箱，点击“恢复”后才替换本页。保留最近20份草稿；不导入公众号发布记录。</p>
       <div class="draft-list" id="draftList"></div>
     </div>
   </dialog>
@@ -264,6 +267,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/shared/inline-markdown.js" defer></script>
   <script src="/shared/article-html.js" defer></script>
   <script src="/local-store.js" defer></script>
+  <script src="/backup-document.js" defer></script>
   <script src="/shared/text-file.js" defer></script>
   <script src="/article-export.js" defer></script>
   <script src="/app.js" defer></script>
