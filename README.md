@@ -178,3 +178,9 @@ GitHub Actions 的 `Regression checks` 在 push、pull request 和手动触发�
 0.4.29 导入原文时保留HTML有序列表的 `type`（1、a、A、i、I）、`reversed` 和每项 `value`，避免字母／罗马编号、倒序或跳号被改成连续数字。`reversed` 遵循HTML布尔属性规则，写成 `reversed="false"` 仍表示倒序。`start` 和 `value` 使用同一既有整数范围-10000到10000；无效类型／数值不保留，普通列表和现有清理规则保持。依据[HTML标准有序列表与列表项](https://html.spec.whatwg.org/multipage/grouping-content.html#the-ol-element)。
 
 服务端读取原文与浏览器／扩展清理共用此逻辑，导入后的本地保存和排版导出继续保留这些属性；内联列表样式的优先级保持。更新后请在 **Mac mini** 重启对应墨流Node服务并刷新工作台；扩展更新文件后，在Mac mini Chrome扩展管理页重新加载墨流并刷新公众号编辑页。
+
+### 原文表格跨度
+
+0.4.30 导入原文时保留单元格的 `rowspan="0"`，表示跨到当前行组末尾，避免后续行内容移到错误列；也保留 `col`／`colgroup` 的 `span`，让列宽与列组样式继续作用于正确数量的列。普通正数单元格跨度保持既有行为；新增列跨度范围为1～100，零值仅适用于rowspan，无效或超过范围的属性仍会移除。属性语义见[HTML表格标准](https://html.spec.whatwg.org/multipage/tables.html#attributes-common-to-td-and-th-elements)。
+
+服务端与浏览器／扩展共用清理模块。请在 **Mac mini** 重启对应墨流Node服务并刷新工作台；扩展文件更新后，在Mac mini Chrome打开 `chrome://extensions`，重新加载“墨流 · 公众号排版助手”，再刷新公众号编辑页。

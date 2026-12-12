@@ -116,9 +116,15 @@
       }
       if (tag === 'td' || tag === 'th') {
         for (const name of ['colspan', 'rowspan']) {
-          const value = integerAttribute(source.get(name), 1, 100);
+          // Zero rowspan means the rest of this row group, not an invalid
+          // span. Dropping it changes which columns subsequent cells occupy.
+          const value = integerAttribute(source.get(name), name === 'rowspan' ? 0 : 1, 100);
           if (value) kept.set(name, value);
         }
+      }
+      if (tag === 'col' || tag === 'colgroup') {
+        const span = integerAttribute(source.get('span'), 1, 100);
+        if (span) kept.set('span', span);
       }
       if (tag === 'ol') {
         const start = integerAttribute(source.get('start'), -10000, 10000);
