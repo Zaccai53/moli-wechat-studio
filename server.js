@@ -300,6 +300,12 @@ async function callWechat(apiPath, payload) {
       body: JSON.stringify(payload)
     });
     if (!response.ok || result.errcode) {
+      // Only discard the credential that this rejected request actually used.
+      // A late response must not evict a newer token acquired in the meantime.
+      // Keep this write failed/unknown: refreshing never replays the request.
+      if ([40001, 40014, 42001].includes(result?.errcode) && tokenCache.value === token) {
+        tokenCache = { value: '', expiresAt: 0 };
+      }
       const error = new Error(result.errmsg || '公众号接口调用失败');
       error.details = result;
       throw error;
