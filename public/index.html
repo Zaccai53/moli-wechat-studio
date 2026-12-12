@@ -111,7 +111,10 @@
             <span class="eyebrow">实时预览</span>
             <strong id="previewModeLabel">手机阅读</strong>
           </div>
-          <button class="tool-button" id="exportHtmlButton" type="button" title="下载当前标题、署名与排版正文；外链图片仍需联网">导出 HTML</button>
+          <div class="preview-actions">
+            <button class="tool-button" id="outlineButton" type="button" aria-haspopup="dialog" aria-controls="outlineModal" aria-expanded="false">目录</button>
+            <button class="tool-button" id="exportHtmlButton" type="button" title="下载当前标题、署名与排版正文；外链图片仍需联网">导出 HTML</button>
+          </div>
           <div class="device-switch" role="group" aria-label="预览宽度">
             <button class="active" data-width="mobile" type="button" aria-pressed="true" aria-label="手机预览">
               <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4M11 19h2"/></svg>
@@ -124,7 +127,7 @@
         </div>
         <div class="preview-stage">
           <div class="spectrum" id="spectrum" aria-hidden="true"></div>
-          <article class="phone-page theme-clear" id="articlePreview">
+          <article class="phone-page theme-clear" id="articlePreview" tabindex="-1" aria-label="文章正文预览">
             <div class="wechat-chrome">
               <span>公众号文章预览</span>
               <span>•••</span>
@@ -265,6 +268,20 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
     </div>
   </dialog>
 
+  <dialog class="modal" id="outlineModal" aria-labelledby="outlineTitle" aria-describedby="outlineLead">
+    <div class="modal-card outline-card">
+      <button class="modal-close" data-close-modal aria-label="关闭">×</button>
+      <span class="modal-kicker">ARTICLE OUTLINE</span>
+      <h2 id="outlineTitle">篇章目录</h2>
+      <p class="modal-lead" id="outlineLead">按文章顺序查看标题，选择后定位当前预览。</p>
+      <button class="outline-top" id="outlineTop" type="button">返回文章开头 <span aria-hidden="true">↑</span></button>
+      <div class="outline-summary"><span id="outlineCount">0 个标题</span><span>↑↓ 选择 · Enter 定位</span></div>
+      <p class="outline-notice" id="outlineNotice" role="status" hidden></p>
+      <p class="outline-empty" id="outlineEmpty">当前正文没有可见标题。</p>
+      <nav aria-label="文章篇章"><ol class="outline-list" id="outlineList"></ol></nav>
+    </div>
+  </dialog>
+  <p class="sr-only" id="outlineStatus" role="status" aria-live="polite"></p>
   <script src="/shared/markdown-it.js" defer></script>
   <script src="/shared/inline-markdown.js" defer></script>
   <script src="/shared/article-html.js" defer></script>
@@ -272,6 +289,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/backup-document.js" defer></script>
   <script src="/shared/text-file.js" defer></script>
   <script src="/article-export.js" defer></script>
+  <script src="/article-outline.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

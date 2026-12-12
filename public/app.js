@@ -66,6 +66,9 @@ const articlePreview = $('#articlePreview');
 const articleTitle = $('#articleTitle');
 const authorInput = $('#authorInput');
 const digestInput = $('#digestInput');
+const articleOutline = MoliArticleOutline.create({ button: $('#outlineButton'), dialog: $('#outlineModal'),
+  list: $('#outlineList'), count: $('#outlineCount'), empty: $('#outlineEmpty'), top: $('#outlineTop'), notice: $('#outlineNotice'),
+  status: $('#outlineStatus'), preview: articlePreview, content: articleContent, title: articleTitle });
 
 function escapeHtml(value = '') {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -128,6 +131,7 @@ function render() {
   $('#wordCount').textContent = `${plainText().length} 字 · 约 ${Math.max(1, Math.ceil(plainText().length / 450))} 分钟阅读`;
   updateStyleSelection();
   updateSpectrum();
+  articleOutline.refresh();
 }
 
 function plainText() {
