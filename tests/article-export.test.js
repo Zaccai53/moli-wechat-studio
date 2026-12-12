@@ -1,0 +1,54 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {capture}=require('../public/article-export.js');
+const escape=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+class Style {
+ constructor(values={}){this.values={...values}}
+ setProperty(name,value){this.values[name]=value}
+ getPropertyValue(name){return this.values[name]||''}
+}
+class Element {
+ constructor(tag,document,children=[]){this.tagName=tag.toUpperCase();this.ownerDocument=document;this.children=[];this.attrs={};this.style=new Style();this.computed={};this.pseudo={content:'none'};this.clientWidth=400;children.forEach(x=>this.appendChild(x))}
+ appendChild(child){this.children.push(child);if(typeof child==='object')child.parentElement=this;return child}
+ insertBefore(child,before){const index=this.children.indexOf(before);if(index<0)return this.appendChild(child);this.children.splice(index,0,child);child.parentElement=this}
+ get firstChild(){return this.children[0]||null}
+ get childNodes(){return this.children}
+ replaceChildren(...children){this.children=[];children.forEach(x=>this.appendChild(x))}
+ get classList(){return{contains:name=>(this.attrs.class||'').split(' ').includes(name)}}
+ setAttribute(key,value){this.attrs[key]=String(value)}
+ removeAttribute(key){delete this.attrs[key];if(key==='style')this.style=new Style()}
+ get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('')}
+ set textContent(value){this.children=[String(value)]}
+ querySelectorAll(){return this.children.flatMap(x=>typeof x==='string'?[]:[x,...x.querySelectorAll('*')])}
+ cloneNode(){const clone=new Element(this.tagName,this.ownerDocument,this.children.map(x=>typeof x==='string'?x:x.cloneNode(true)));clone.attrs={...this.attrs};clone.style=new Style(this.style.values);return clone}
+ get outerHTML(){const style=Object.entries(this.style.values).map(([k,v])=>k+':'+v).join(';');return '<'+this.tagName.toLowerCase()+Object.entries({...this.attrs,...(style?{style}: {})}).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'>'+this.children.map(x=>typeof x==='string'?escape(x):x.outerHTML).join('')+'</'+this.tagName.toLowerCase()+'>'}
+}
+function fixture(){
+ const document={createElement:tag=>new Element(tag,document),defaultView:{getComputedStyle:(node,pseudo)=>new Style(pseudo==='::marker'?node.marker||{}:pseudo?node.pseudo:node.computed)}};
+ const root=new Element('section',document);root.setAttribute('id','articleContent');root.setAttribute('class','article-content');root.style.setProperty('width','400px');root.computed={'font-size':'16px','line-height':'31.2px',color:'rgb(60, 70, 80)'};
+ const element=(tag,text,style={})=>{const n=new Element(tag,document,[text]);n.computed=style;root.appendChild(n);return n};return{root,element};
+}
+test('article export preserves resolved heading, paragraph, quote and inline emphasis styles without changing the source',()=>{
+ const f=fixture();f.element('h2','标题',{'font-size':'20px',color:'rgb(1, 2, 3)','margin-top':'0px'});f.element('p','正文',{'margin-top':'18px','text-align':'justify'});f.element('blockquote','引用',{'background-color':'rgb(4, 5, 6)','padding-left':'18px'});f.element('strong','重点',{'background-image':'linear-gradient(red, blue)'});
+ const original=f.root.outerHTML,result=capture(f.root);assert.equal(f.root.outerHTML,original);assert.equal(result.element.attrs.id,undefined);assert.equal(result.element.attrs.class,undefined);const [heading,p,quote,strong]=result.element.children;assert.equal(heading.style.getPropertyValue('font-size'),'20px');assert.equal(p.style.getPropertyValue('text-align'),'justify');assert.equal(quote.style.getPropertyValue('background-color'),'rgb(4, 5, 6)');assert.equal(strong.style.getPropertyValue('background-image'),'linear-gradient(red, blue)');
+});
+test('article export keeps image addresses and responsive image/table sizes without freezing the source frame width',()=>{
+ const f=fixture(),img=f.element('img','',{'max-width':'100%'}),table=f.element('table','表',{'border-collapse':'collapse'});img.setAttribute('src','https://example.invalid/unchanged.png');img.setAttribute('width','800');const result=capture(f.root);assert.equal(result.element.style.getPropertyValue('width'),'');assert.equal(result.element.style.getPropertyValue('max-width'),'100%');const [image,exportedTable]=result.element.children;assert.equal(image.attrs.src,img.attrs.src);assert.equal(image.attrs.width,'800');assert.equal(image.style.getPropertyValue('height'),'auto');assert.equal(exportedTable.style.getPropertyValue('width'),'100%');assert.equal(table.textContent,'表');
+});
+test('article export materializes the visible editor note label as safe text',()=>{
+ const f=fixture(),note=f.element('div','合成荐语',{'background-color':'rgb(1, 2, 3)'});note.setAttribute('class','insert-note');note.pseudo={content:JSON.stringify('编者按 <'),display:'block',position:'static',width:'279px',height:'13px',color:'rgb(7, 8, 9)','font-size':'9px'};const result=capture(f.root);assert.equal(result.element.children[0].textContent,'编者按 <合成荐语');assert(result.html.includes('编者按 &lt;'));assert.equal(note.textContent,'合成荐语');assert.equal(result.element.children[0].children[0].style.getPropertyValue('width'),'auto');assert.equal(result.element.children[0].children[0].style.getPropertyValue('height'),'auto');
+});
+test('article export keeps centered heading marks responsive and stretched bars anchored',()=>{
+ const f=fixture(),center=f.element('h2','居中'),bar=f.element('h2','纵条');center.pseudo={content:'""',display:'block',position:'absolute',left:'200px',top:'auto',bottom:'0px',width:'24px',height:'1px',transform:'matrix(1, 0, 0, 1, -12, 0)'};bar.pseudo={content:'""',display:'block',position:'absolute',left:'0px',top:'8px',bottom:'8px',width:'4px',height:'40px'};const r=capture(f.root);assert.equal(r.element.children[0].children[0].style.getPropertyValue('left'),'50%');assert.equal(r.element.children[1].children[0].style.getPropertyValue('height'),'auto');assert.equal(r.element.children[0].children[0].attrs['aria-hidden'],'true');
+});
+test('article export does not add hidden or unsupported generated content',()=>{
+ for(const pseudo of [{content:'none'},{content:'normal'},{content:'"hidden"',display:'none'},{content:'url(https://example.invalid/a)'},{content:'"hidden"',visibility:'hidden'}]){const f=fixture(),heading=f.element('h2','保留');heading.pseudo=pseudo;assert.equal(capture(f.root).element.children[0].children.length,1)}
+});
+test('article export preserves explicit image height and table width',()=>{
+ const f=fixture(),img=f.element('img',''),table=f.element('table','');img.style.setProperty('height','25px');table.style.setProperty('width','80%');const r=capture(f.root);assert.equal(r.element.children[0].style.getPropertyValue('height'),'25px');assert.equal(r.element.children[1].style.getPropertyValue('width'),'80%');
+});
+test('article export captures an immutable HTML snapshot',()=>{const f=fixture(),p=f.element('p','原文');const r=capture(f.root);p.textContent='新输入';assert(r.html.includes('原文'));assert(!r.html.includes('新输入'));assert.equal(p.textContent,'新输入')});
+test('article export fails before changing the source when style access is unavailable',()=>{const f=fixture();f.element('p','保留');const old=f.root.outerHTML;f.root.ownerDocument.defaultView=null;assert.throws(()=>capture(f.root),/样式/);assert.equal(f.root.outerHTML,old)});
+
+test('article export preserves marker styling and native list numbering without recoloring the item text',()=>{
+ const f=fixture(),list=f.element('ol','');list.setAttribute('start','3');list.children=[];const li=new Element('li',f.root.ownerDocument,['第三条']);li.computed={display:'list-item','list-style-type':'decimal',color:'rgb(1, 2, 3)','font-weight':'400'};li.marker={color:'rgb(4, 5, 6)','font-weight':'700'};list.appendChild(li);const r=capture(f.root),exported=r.element.children[0];assert.equal(exported.attrs.start,'3');assert.equal(exported.children[0].style.getPropertyValue('color'),'rgb(4, 5, 6)');assert.equal(exported.children[0].children[0].style.getPropertyValue('color'),'rgb(1, 2, 3)');assert.equal(exported.textContent,'第三条');assert.equal(list.children[0].children[0],'第三条');
+});

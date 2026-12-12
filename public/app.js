@@ -284,24 +284,27 @@ async function copyRichText() {
   button.textContent = '正在复制…';
   button.setAttribute('aria-busy', 'true');
   try {
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = articleContent.innerHTML;
-    const computed = getComputedStyle(articleContent);
-    wrapper.style.cssText = `font-size:${computed.fontSize};line-height:${computed.lineHeight};color:${computed.color};font-family:${computed.fontFamily};`;
+    const exported = MoliArticleExport.capture(articleContent);
     if (navigator.clipboard && window.ClipboardItem) {
-      const htmlBlob = new Blob([wrapper.outerHTML], { type: 'text/html' });
+      const htmlBlob = new Blob([exported.html], { type: 'text/html' });
       const textBlob = new Blob([articleContent.innerText], { type: 'text/plain' });
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })]);
     } else {
       const selection = window.getSelection();
       if (!selection) throw new Error('Selection unavailable');
       const previous = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange());
-      const range = document.createRange();
-      range.selectNodeContents(articleContent);
+      const container = document.createElement('div');
+      container.setAttribute('aria-hidden', 'true');
+      container.style.cssText = 'position:fixed;left:-100000px;top:0;';
       try {
+        container.appendChild(exported.element);
+        document.body.appendChild(container);
+        const range = document.createRange();
+        range.selectNodeContents(container);
         selection.removeAllRanges(); selection.addRange(range);
         if (!document.execCommand('copy')) throw new Error('Copy not accepted');
       } finally {
+        container.remove();
         selection.removeAllRanges();
         previous.forEach(saved => {
           if (saved.commonAncestorContainer.isConnected) selection.addRange(saved);
@@ -506,6 +509,7 @@ async function publishToWechat(event) {
   };
   operation.title = article.title;
   try {
+    article.content = MoliArticleExport.capture(articleContent).html;
     const draftBody = JSON.stringify(article);
     const claim = await localStore.claimWechatDraft(operation.title);
     if (!claim.ok) {

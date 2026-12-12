@@ -10,9 +10,10 @@ function frontend(reply){
   async completeWechatDraft(revision,mediaId){if(saved?.revision!==revision)return{ok:false,conflict:true,state:saved};saved={...saved,phase:'created',mediaId};return{ok:true,state:saved}},
   async releaseWechatDraft(revision){if(saved?.revision!==revision)return{ok:false,conflict:true,state:saved};saved=null;return{ok:true,state:null}}
  };
- const context={AbortController,DOMException,Error,JSON,console,localStore,$:node,toast(message){toasts.push(message)},state:{author:'synthetic-author',digest:'digest',mode:'write'},articleTitle:{textContent:'Synthetic article'},articleContent:{innerHTML:'<p>body</p>',innerText:'body'},MoliInlineMarkdown:{truncateText:s=>s},async fetch(url,options){urls.push(url);assert(['/api/wechat/draft','/api/wechat/publish'].includes(url));calls++;return reply(options,url)}};
+ const exporter={capture:node=>({html:'<section data-exported="styled">'+node.innerHTML+'</section>'})};
+ const context={MoliArticleExport:exporter,AbortController,DOMException,Error,JSON,console,localStore,$:node,toast(message){toasts.push(message)},state:{author:'synthetic-author',digest:'digest',mode:'write'},articleTitle:{textContent:'Synthetic article'},articleContent:{innerHTML:'<p>body</p>',innerText:'body'},MoliInlineMarkdown:{truncateText:s=>s},async fetch(url,options){urls.push(url);assert(['/api/wechat/draft','/api/wechat/publish'].includes(url));calls++;return reply(options,url)}};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('let activePublishOperation = null;'),source.indexOf('function updateDraftActions()')),context);
- return{node,urls,toasts,store:localStore,record:()=>saved,calls:()=>calls,submit:()=>vm.runInContext('publishToWechat({preventDefault(){},submitter:$("#confirmPublishButton")})',context),cancel:()=>vm.runInContext('cancelPublishOperation()',context),pending:()=>vm.runInContext('pendingWechatDraft',context)};
+ return{node,urls,toasts,exporter,store:localStore,record:()=>saved,calls:()=>calls,submit:()=>vm.runInContext('publishToWechat({preventDefault(){},submitter:$("#confirmPublishButton")})',context),cancel:()=>vm.runInContext('cancelPublishOperation()',context),pending:()=>vm.runInContext('pendingWechatDraft',context)};
 }
 async function started(f){for(let i=0;i<30&&f.calls()===0;i++)await Promise.resolve();assert.equal(f.calls(),1);}
 for(const [name,reply]of[
@@ -84,4 +85,11 @@ for(const [name,receipt,valid]of publishReceiptCases)test(`publish receipt HTTP:
  assert.equal(f.calls.filter(x=>x.path.endsWith('/freepublish/submit')).length,1);
  if(valid){assert.equal(result.status,200);assert.equal(result.body.publish_id,receipt.publish_id);}
  else{assert.notEqual(result.status,200);assert.equal(typeof result.body.error,'string');}
+});
+
+test('article export: draft request uses the styled snapshot',async()=>{
+ let sent;const f=frontend(options=>{sent=JSON.parse(options.body);return{ok:true,json:async()=>({media_id:'known'})}});await f.submit();assert.match(sent.content,/data-exported="styled"/);assert(sent.content.includes('<p>body</p>'));
+});
+test('article export: rendering failure stops before claiming or calling the server',async()=>{
+ const f=frontend(()=>{throw Error('must not fetch')});f.exporter.capture=()=>{throw Error('Synthetic style failure')};await f.submit();assert.equal(f.calls(),0);assert.equal(f.record(),null);assert.equal(f.node('#confirmPublishButton').disabled,false);
 });

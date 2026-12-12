@@ -52,7 +52,7 @@ for(const [label,body,expected] of [
 ])test(`Unicode bounds: automatic HTTP digest ${label}`,async()=>{
  const button={disabled:false},modal={open:true,close(){this.open=false;}},requests=[];
  const nodes={'#confirmPublishButton':button,'#publishModal':modal,'#publishNow':{checked:false},'#thumbMediaId':{value:'synthetic-cover'},'#openComment':{checked:false}};
- const context=vm.createContext({$:selector=>nodes[selector],MoliInlineMarkdown:inline,state:{author:'作者',digest:'',mode:'write'},
+ const context=vm.createContext({$:selector=>nodes[selector],MoliArticleExport:{capture:node=>({html:node.innerHTML})},MoliInlineMarkdown:inline,state:{author:'作者',digest:'',mode:'write'},
   articleTitle:{textContent:'合成标题'},articleContent:{innerText:body,innerHTML:'<p>synthetic article</p>'},activePublishOperation:null,pendingWechatDraft:null,updatePublishRecovery(){},rememberDraftState(){},applyDraftRecord(){},publishStateBusy:false,publishStateError:'',publishStateRead:0,localStore:{async claimWechatDraft(){return{ok:true,state:{revision:'fixture'}}},async completeWechatDraft(){return{ok:true}},async releaseWechatDraft(){return{ok:true,state:null}}},
   AbortController,DOMException,toast(){},cancelPublishOperation(){},async fetch(url,options){requests.push({url,body:JSON.parse(options.body)});return{ok:true,async json(){return{media_id:'synthetic-draft'};}};}});
  vm.runInContext(publishSource,context);
