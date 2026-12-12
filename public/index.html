@@ -72,14 +72,14 @@
             </button>
             <input id="fileInput" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
             <button class="tool-button" id="exportMarkdownButton" type="button" title="下载当前 Markdown 源文">导出 .md</button>
-            <button class="tool-button" id="sampleButton" type="button">载入示例</button>
+            <button class="tool-button" id="sampleButton" type="button" title="先将本页原稿保留到本地草稿，再载入示例">载入示例</button>
             <span class="source-hint">支持标题、列表、引用、代码与表格</span>
           </div>
           <label class="sr-only" for="markdownInput">Markdown 内容</label>
           <textarea id="markdownInput" spellcheck="false"></textarea>
           <div class="editor-footer">
             <span id="wordCount">0 字 · 约 0 分钟阅读</span>
-            <button class="text-button" id="clearButton" type="button">清空</button>
+            <button class="text-button" id="clearButton" type="button" title="先将本页原稿保留到本地草稿，再清空正文">清空</button>
           </div>
         </div>
 

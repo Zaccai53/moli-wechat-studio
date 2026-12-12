@@ -32,7 +32,7 @@ const { web: importNames } = require('./import-order-fixture.js');
       await page.setContent(html);
       await page.addScriptTag({ path: path.join(root, 'tests/local-storage-harness.js') });
       await page.evaluate(({ values, failures }) => MoliStorageHarness.install(values, failures), { values, failures });
-      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'public/local-store.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js', 'tests/draft-restore-fixture.js']) {
+      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'extension/lib/text-file.js', 'public/local-store.js', 'public/backup-document.js', 'public/article-export.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js', 'tests/draft-restore-fixture.js', 'tests/markdown-replacement-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
       await page.waitForFunction(() => !document.querySelector('.app-shell').inert);
@@ -56,6 +56,15 @@ const { web: importNames } = require('./import-order-fixture.js');
         await load(page);
         await page.evaluate(name => MoliDraftRestoreTests.run(name), name);
         console.log(`draft restore: ${name}: passed`);
+      } finally { await page.close(); }
+    }
+    const replacementNames = ['clear unsaved','sample unsaved','backup failure and retry','backup throws','new input while preserving','duplicate replacement','new input while checking','other page before','other page after','wait in-flight','same empty','same sample'];
+    for (const name of replacementNames) {
+      const page = await browser.newPage();
+      try {
+        await load(page);
+        await page.evaluate(name => MoliMarkdownReplacementTests.run(name), name);
+        console.log(`Markdown replacement: ${name}: passed`);
       } finally { await page.close(); }
     }
     for (const name of publishNames) {

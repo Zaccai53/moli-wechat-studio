@@ -46,6 +46,7 @@ let editorReady = false;
 let draftsSession = 0;
 let restoringDraft = false;
 let localDraftSave = null;
+let markdownReplacement = false;
 let backupImportInFlight = false;
 let conflictActionInFlight = false;
 const editCounts = { mode: 0, theme: 0, rhythm: 0, fontSize: 0, contentWidth: 0 };
@@ -374,6 +375,60 @@ function exportHtml() {
   }
 }
 
+async function replaceMarkdown(kind) {
+  if (!editorReady || state.mode !== 'write' || markdownReplacement || restoringDraft || localDraftSave || conflictActionInFlight) return;
+  if (!['clear', 'sample'].includes(kind)) return;
+  if (saveConflict) { toast('请先处理文章冲突，本页内容未替换', 'error'); return; }
+  const replacement = kind === 'clear' ? '' : SAMPLE;
+  if (state.markdown === replacement) { markSaving(); return; }
+  const snapshot = MoliLocalStore.normalizeDocument(documentSnapshot()), revision = contentRevision;
+  const serialized = JSON.stringify(snapshot), title = kind === 'clear' ? '清空前的本页版本' : '载入示例前的本页版本';
+  const current = () => revision === contentRevision && state.mode === 'write'
+    && JSON.stringify(MoliLocalStore.normalizeDocument(documentSnapshot())) === serialized;
+  const button = $(kind === 'clear' ? '#clearButton' : '#sampleButton'), label = button.textContent;
+  const restoreFocus = document.activeElement === button;
+  let applied = false;
+  markdownReplacement = true;
+  for (const id of ['#clearButton', '#sampleButton']) $(id).disabled = true;
+  button.textContent = '保留中…'; button.setAttribute('aria-busy', 'true');
+  updateDraftActions();
+  clearTimeout(state.saveTimer);
+  try {
+    if (saveInFlight) await saveInFlight;
+    if (!current()) { toast('文章已有新修改，本次操作未替换内容；请重新选择', 'error'); return; }
+    if (saveConflict) { toast('请先处理文章冲突，本页内容未替换', 'error'); return; }
+    const backup = await localStore.saveDraft(snapshot, title);
+    if (!backup.ok) { toast(backup.error || '无法保留本页原稿，未替换内容；请先导出备份', 'error'); return; }
+    if (!current()) { toast('文章已有新修改，原快照已存入草稿，本次操作未替换内容', 'error'); return; }
+    const saved = await localStore.readDocument();
+    if (!current()) { toast('文章已有新修改，原快照已存入草稿，本次操作未替换内容', 'error'); return; }
+    if (saved.issue) { toast('暂时无法核对已保存文章，原快照已存入草稿，本页未替换；请先导出备份', 'error'); return; }
+    if (saved.revision !== baseRevision) {
+      showSaveConflict({ ...saved, ok: false, conflict: true,
+        error: '另一页面已修改文章，本页未替换；原快照已存入草稿，请选择如何保留' });
+      return;
+    }
+    state.markdown = replacement; markdownInput.value = replacement;
+    applied = true;
+    markSaving(); render();
+    toast(kind === 'clear' ? '已清空，原稿已保留在本地草稿' : '已载入示例，原稿已保留在本地草稿');
+  } catch {
+    toast(applied ? '原稿已保留在本地草稿，替换后的预览暂时无法更新；请保留页面并导出备份'
+      : '暂时无法保留或核对原稿，本页内容未替换；请先导出备份后重试', 'error');
+  } finally {
+    markdownReplacement = false;
+    for (const id of ['#clearButton', '#sampleButton']) $(id).disabled = false;
+    button.textContent = label; button.removeAttribute('aria-busy'); updateDraftActions();
+    // Cancelling the replacement must not cancel ordinary autosave of input
+    // typed before or during the protective snapshot.
+    if (editorReady && !saveConflict && (changedEditGroups().length
+      || JSON.stringify(MoliLocalStore.normalizeDocument(documentSnapshot())) !== JSON.stringify(baseDocument))) {
+      clearTimeout(state.saveTimer); state.saveTimer = setTimeout(persistCurrent, 450);
+    }
+    if (restoreFocus && state.mode === 'write' && document.activeElement === document.body) button.focus({ preventScroll: true });
+  }
+}
+
 async function importWechatArticle() {
   if ($('#importButton').disabled) return;
   const url = $('#repostUrl').value.trim();
@@ -634,13 +689,13 @@ async function publishToWechat(event) {
 }
 
 function updateDraftActions() {
-  const busy = Boolean(localDraftSave) || restoringDraft;
+  const busy = Boolean(localDraftSave) || restoringDraft || markdownReplacement;
   $('#saveLocalDraftButton').disabled = busy;
   $$('#draftList [data-draft-id]').forEach(button => { button.disabled = busy; });
 }
 
 async function saveLocalDraft() {
-  if (!editorReady || restoringDraft) return;
+  if (!editorReady || restoringDraft || markdownReplacement) return;
   if (localDraftSave) return localDraftSave;
   const snapshot = documentSnapshot(), title = articleTitle.textContent;
   const button = $('#saveLocalDraftButton'), label = button.textContent;
@@ -797,8 +852,8 @@ $('#fileInput').addEventListener('change', async event => {
     if (request === contentImportRequest) toast(`${MoliTextFile.fileErrorMessage(error)}；当前文章已保留，请重新选择文件`, 'error');
   }
 });
-$('#sampleButton').addEventListener('click', () => { state.markdown = SAMPLE; markdownInput.value = SAMPLE; render(); markSaving(); });
-$('#clearButton').addEventListener('click', () => { state.markdown = ''; markdownInput.value = ''; render(); markSaving(); });
+$('#sampleButton').addEventListener('click', () => replaceMarkdown('sample'));
+$('#clearButton').addEventListener('click', () => replaceMarkdown('clear'));
 $('#importButton').addEventListener('click', importWechatArticle);
 $('#insertContent').addEventListener('input', () => { render(); markSaving(); });
 $$('input[name="position"]').forEach(input => input.addEventListener('change', () => { render(); markSaving(); }));
@@ -855,7 +910,7 @@ $('#publishModal').addEventListener('close', () => {
 $('#draftsModal').addEventListener('close', () => { if (!$('#draftsModal').open) draftsSession += 1; });
 $('#draftList').addEventListener('click', async event => {
   const button = event.target.closest('[data-draft-id]');
-  if (!button || restoringDraft || localDraftSave) return;
+  if (!button || restoringDraft || localDraftSave || markdownReplacement) return;
   const revision = contentRevision, session = draftsSession, id = button.dataset.draftId;
   restoringDraft = true; button.disabled = true;
   updateDraftActions();
