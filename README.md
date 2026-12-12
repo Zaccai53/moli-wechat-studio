@@ -156,3 +156,5 @@ Chrome 扩展的公开正文备用读取现在也逐块检查实际响应字节�
 微信[发布草稿接口](https://developers.weixin.qq.com/doc/subscription/api/public/api_freepublish_submit.html)的任务ID用于关联后续结果；界面的“已提交发布”仅说明收到了任务回执，不表示文章已完成审核或上线，本次未增加发布状态轮询。正常整数与既有文本ID保持原值，不强制转成字符串或舍入不安全数值。
 
 此修复涉及独立网页和Node本地接口。生效需在 **Mac mini** 重启对应墨流Node服务并刷新工作台；本次只采用源码，未重启用户服务。Chrome扩展不调用这套独立网页发布流程，无需因本项重载扩展。
+
+GitHub Actions 的 `Regression checks` 在 push、pull request 和手动触发时运行：独立 Node 18／24 任务先按锁文件执行 `npm ci --ignore-scripts --no-audit --no-fund`，再执行 `npm run check`。动作固定完整提交 SHA，仓库令牌只读且不保留在 Git 配置中。新提交会取消同一引用尚未结束的旧检查；两个 Node 版本独立报告结果。该流程不使用公众号或模型密钥，不启动浏览器端到端检查或发布／部署；涉及界面交互的改动仍需单独验证。本项只增加仓库检查，无需刷新工作台或重新加载扩展。
