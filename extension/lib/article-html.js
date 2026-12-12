@@ -150,6 +150,46 @@
     return html;
   }
 
+  // Read inert source text for a model without rendering or loading resources.
+  // These are HTML block boundaries, not a guess at CSS visibility/layout.
+  function articleText(container) {
+    const blocks = new Set(('address article aside blockquote caption dd details dialog div dl dt '
+      + 'fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main nav '
+      + 'ol p pre section summary table tbody tfoot thead tr ul').split(' '));
+    const excluded = new Set(['script', 'style', 'noscript']);
+    const pieces = [];
+    const text = value => { if (value) pieces.push({ value, boundary: false }); };
+    const boundary = () => {
+      if (!pieces.at(-1)?.value.endsWith('\n')) pieces.push({ value: '\n', boundary: true });
+    };
+    // An explicit stack also handles deeply nested but otherwise small HTML.
+    const stack = Array.from(container?.childNodes || []).reverse().map(node => ({ node }));
+    while (stack.length) {
+      const event = stack.pop();
+      if (event.boundary) { boundary(); continue; }
+      if (event.separator) { text('\t'); continue; }
+      const node = event.node;
+      if (node.nodeType === 3 || node.nodeName === '#text') { text(node.nodeValue ?? node.value ?? ''); continue; }
+      const tag = String(node.tagName || '').toLowerCase();
+      if (excluded.has(tag)) continue;
+      if (tag === 'br') { text('\n'); continue; }
+      if (blocks.has(tag)) { boundary(); stack.push({ boundary: true }); }
+      const children = Array.from(node.childNodes || []), events = [];
+      let cells = 0;
+      for (const child of children) {
+        if (tag === 'tr' && ['td', 'th'].includes(String(child.tagName || '').toLowerCase())) {
+          if (cells++) events.push({ separator: true });
+        }
+        events.push({ node: child });
+      }
+      for (let index = events.length - 1; index >= 0; index -= 1) stack.push(events[index]);
+    }
+    // Remove only our artificial outer boundaries, never original text/PRE whitespace.
+    if (pieces[0]?.boundary) pieces.shift();
+    if (pieces.at(-1)?.boundary) pieces.pop();
+    return pieces.map(piece => piece.value).join('');
+  }
+
   function parseInertHtml(html) {
     // Template descendants stay inert, including images and iframes, while
     // inspecting the original document before unsafe content is removed.
@@ -162,7 +202,7 @@
     return sanitizeContent(parseInertHtml(html), options);
   }
 
-  const api = { sanitizeContent, sanitizeStyle, safeUrl, parseInertHtml, sanitizeHtml };
+  const api = { sanitizeContent, sanitizeStyle, safeUrl, articleText, parseInertHtml, sanitizeHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MoliArticleHtml = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

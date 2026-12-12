@@ -108,8 +108,7 @@
       const result=await message('MOLI_FETCH_ARTICLE',{url});
       const doc=MoliArticleHtml.parseInertHtml(result.html),body=doc.querySelector('#js_content');
       if(!body?.textContent?.trim())throw Error('未读到文章文字；可在“文章内容”中粘贴正文');
-      body.querySelectorAll('script,style,noscript').forEach(node=>node.remove());
-      return {title:doc.querySelector('meta[property="og:title"]')?.content || doc.querySelector('#activity-name,h1')?.textContent || '',text:body.textContent.trim(),kind:'url'};
+      return {title:doc.querySelector('meta[property="og:title"]')?.content || doc.querySelector('#activity-name,h1')?.textContent || '',text:MoliArticleHtml.articleText(body).trim(),kind:'url'};
     }
     const result=await request('GET_REPOST_ARTICLE');
     if(!result.text?.trim())throw Error('请先选择转载原文、填写原文链接，或粘贴文章内容');

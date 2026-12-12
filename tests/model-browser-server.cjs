@@ -19,7 +19,7 @@ window.moliModelFixtureReady=(async()=>{
 })();
 window.chrome={storage:{local:backend,onChanged:{addListener:listener=>listeners.push(listener)}},permissions:{request:async()=>{if(state.holdPermission)await new Promise(resolve=>state.releasePermission=resolve);return !state.deny;}},runtime:{sendMessage:async message=>{
  if(message.type==='MOLI_SAVE_SETTINGS')return{ok:true,...await writer.save(message.patch)};
- if(message.type==='MOLI_FETCH_ARTICLE')return{ok:true,html:'<meta property="og:title" content="合成公开原文"><div id="js_content"><p>仅来自文章的合成正文</p><script>恶意脚本<\\/script><img src="https://must-not-load.example/a.png"></div>'};
+ if(message.type==='MOLI_FETCH_ARTICLE')return{ok:true,html:state.articleHtml||'<meta property="og:title" content="合成公开原文"><div id="js_content"><p>仅来自文章的合成正文</p><script>恶意脚本<\\/script><img src="https://must-not-load.example/a.png"></div>'};
  await window.moliModelFixtureReady;
  try{
  if(message.type==='MOLI_MODEL_GET'){const config=await state.service.get();if(state.holdConfigRead){state.holdConfigRead=false;await new Promise(resolve=>state.releaseConfigRead=resolve);}return{ok:true,config};}

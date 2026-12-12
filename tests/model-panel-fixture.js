@@ -2,6 +2,7 @@
  const names=['generic connection and current-article note','all standard protocols','custom JSON protocol','manual edit during generation','changed article drops old response','cancel drops old response','automatic search receives generated note','automatic apply reads native article','manual note skips automatic generation','API failure preserves note and search','permission denial preserves old connection','missing and long article stop before API','public article text is extracted inertly','generated note survives remote defaults','cancelled automatic action stops before editor mutation','connection: stale generate','connection: stale save','connection: stale clear','connection: stale test','connection: load current profile','connection: changed during request','connection: stale candidate','connection: stale automatic action','connection: typing during save','connection: typing during load','connection: typing during clear','connection: single flight','connection: stale empty snapshot',
  'native source: changed text stops apply','native source: changed title stops apply','native source: unreadable article stops apply','native source: changed article after provider failure stops apply','native source: unreadable article after provider failure stops apply','native source: unchanged article retains provider fallback','native source: manual changed article preserves input','native source: new action uses the new article',
  'custom JSON: explicit null contract','custom JSON: extra null removes only selected field','custom JSON: automatic action with explicit null'];
+ names.push('public source: block boundaries','public source: inline and pre whitespace','public source: inert resources','public source: pasted and native unchanged');
  const encodingCases=[
   ...['chat','responses','messages','gemini','custom'].map(protocol=>[`encoding: invalid UTF-8 ${protocol}`,protocol,'invalid','generate']),
   ['encoding: unpaired Unicode','chat','surrogate','generate'],
@@ -117,6 +118,24 @@
    state.hold=true;$('#searchNativeButton').click();await until(()=>state.release);$('#cancelGenerate').click();state.release();await until(()=>!$('#searchNativeButton').disabled);assert(!state.actions.some(x=>x.action==='SEARCH_NATIVE_REPOST'),'cancelled automatic action continued to editor');
   }else if(name==='generated note survives remote defaults'){
    await generate();const text=$('#note').value;state.emitDefaults({note:'另一面板默认值',customTitle:'远端新标题'});assert($('#note').value===text,'remote default replaced current article recommendation');assert($('#customTitle').value==='远端新标题','untouched default stopped updating');
+  }
+  if(name.startsWith('public source:')) {
+   const sourceText=call=>{const prompt=JSON.parse(call.body).messages.find(message=>message.role==='user').content;return JSON.parse(prompt.slice(prompt.indexOf('\n{')+1)).article;};
+   input('#modelArticle','');input('#repostUrl','https://mp.weixin.qq.com/s/synthetic-blocks');
+   if(name.endsWith('block boundaries')) {
+    state.articleHtml='<meta property="og:title" content="报名条件"><div id="js_content"><h2>条件</h2><p>报名人数1</p><p>2人候补</p><ul><li>09:00签到</li><li>10:00开始</li></ul><p>甲<br>乙</p><table><tr><td>人数</td><td>1</td></tr><tr><td>候补</td><td>2</td></tr></table></div>';
+    await generate();assert(sourceText(state.calls[0])==='条件\n报名人数1\n2人候补\n09:00签到\n10:00开始\n甲\n乙\n人数\t1\n候补\t2','model prompt lost block/cell boundaries');
+   }else if(name.endsWith('inline and pre whitespace')) {
+    state.articleHtml='<div id="js_content"><p>单行数字1<span>2</span>保留</p><pre>  A\t1\n\n\nB  </pre><p>后  文</p><script>排除脚本</script><style>排除样式</style><noscript>排除未激活内容</noscript></div>';
+    await generate();assert(sourceText(state.calls[0])==='单行数字12保留\n  A\t1\n\n\nB  \n后  文','model prompt changed inline/pre text or retained excluded text');
+   }else if(name.endsWith('inert resources')) {
+    state.articleHtml='<div id="js_content"><p>原文<img src="'+location.origin+'/must-not-load-model16.png"><iframe src="'+location.origin+'/must-not-load-model16.html"></iframe></p><script>window.model16Executed=true</script></div>';
+    await generate();assert(sourceText(state.calls[0])==='原文','resource metadata fabricated text');assert(!window.model16Executed,'source script executed');assert(!performance.getEntriesByType('resource').some(entry=>entry.name.includes('must-not-load-model16')),'inert source loaded resources');
+   }else {
+    input('#repostUrl','');input('#modelArticle','原有粘贴1\n2人候补\t完整');await generate();assert(sourceText(state.calls[0])==='原有粘贴1\n2人候补\t完整','pasted text changed');
+    input('#modelArticle','');state.native={title:'原生标题',text:'原生正文1\n2人候补\t完整'};await generate();assert(sourceText(state.calls[1])===state.native.text,'native source changed');
+   }
+   assert(state.calls.length===(name.endsWith('unchanged')?2:1),'source text made unexpected model requests');
   }
   if(name.startsWith('native source:')) {
    input('#modelArticle','');state.native={title:'原文 A',text:'原文 A 的具体合成内容'};state.hold=true;

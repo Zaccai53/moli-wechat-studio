@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const ArticleHtml = require('../../extension/lib/article-html.js');
 
 function deferred() {
   let resolve, reject;
@@ -25,7 +26,7 @@ function panel(options = {}) {
   const context = {
     document: { querySelector: node }, URL, editedSettings: new Set(), pendingSettings: new Set(),
     MoliModelApi: { endpoint: value => new URL(value.endpoint) },
-    MoliArticleHtml: { parseInertHtml: () => ({ querySelector: selector => selector === '#js_content' ? { textContent: '合成公开原文', querySelectorAll: () => [] } : null }) },
+    MoliArticleHtml: { articleText: ArticleHtml.articleText, parseInertHtml: () => ({ querySelector: selector => selector === '#js_content' ? { textContent: '合成公开原文', childNodes: [{ nodeType: 3, nodeValue: '合成公开原文' }], querySelectorAll: () => [] } : null }) },
     chrome: { runtime: { async sendMessage(message) {
       if (message.type === 'MOLI_MODEL_GET') return { ok: true, config };
       if (message.type === 'MOLI_FETCH_ARTICLE') return { ok: true, html: 'synthetic article HTML' };
