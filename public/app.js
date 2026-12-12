@@ -134,17 +134,12 @@ function render() {
   const rhythmMap = { compact: ['1.72', '12px'], relaxed: ['1.95', '18px'], airy: ['2.18', '26px'] };
   articlePreview.style.setProperty('--article-line-height', rhythmMap[state.rhythm][0]);
   articlePreview.style.setProperty('--paragraph-space', rhythmMap[state.rhythm][1]);
-  $('#wordCount').textContent = `${plainText().length} 字 · 约 ${Math.max(1, Math.ceil(plainText().length / 450))} 分钟阅读`;
+  const reading = MoliReadingStats.measure(articleContent);
+  $('#wordCount').textContent = reading ? `${reading.characters} 字 · 约 ${reading.minutes} 分钟阅读` : '字数统计暂不可用';
   updateStyleSelection();
   updateSpectrum();
   articleOutline.refresh();
   sourceFind.refresh();
-}
-
-function plainText() {
-  const temp = document.createElement('div');
-  temp.innerHTML = articleContent.innerHTML;
-  return (temp.textContent || '').replace(/\s+/g, '');
 }
 
 function updateSpectrum() {
