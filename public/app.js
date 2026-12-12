@@ -84,6 +84,19 @@ const selectionFormat = MoliSelectionFormat.create({ editor: markdownInput, tool
   status: $('#selectionFormatStatus'), available: () => editorReady && state.mode === 'write'
     && !markdownInput.disabled && !markdownInput.readOnly });
 
+const backupDraftPicker = MoliBackupDrafts.create({ button: $('#findBackupDraftButton'), input: $('#backupHistoryFileInput'),
+  dialog: $('#backupDraftModal'), select: $('#backupDraftSelect'), filename: $('#backupDraftFilename'), summary: $('#backupDraftSummary'),
+  source: $('#backupDraftSource'), details: $('#backupDraftDetails'), notice: $('#backupDraftNotice'),
+  status: $('#backupDraftStatus'), confirm: $('#confirmBackupDraft'), available: () => editorReady && !backupImportInFlight,
+  readFile: async file => { try { return await MoliTextFile.readTextFile(file); } catch (error) { throw Error(MoliTextFile.fileErrorMessage(error)); } },
+  saveDraft: (document, title) => localStore.saveDraft(document, title), sanitize: sanitizeImportedHtml,
+  busyChanged: busy => { backupImportInFlight = busy; $('#importBackupButton').disabled = busy; $('#backupFileInput').disabled = busy; },
+  saved: async () => {
+    try { if ($('#draftsModal').open) await showDrafts(); }
+    catch { toast('所选文章已存入本地草稿，请重新打开草稿箱查看'); return; }
+    toast('所选备份文章已加入本地草稿，本页内容未替换');
+  }, failed: error => toast(error.message || '所选文章保存失败，本页和原文件保留，请重试', 'error') });
+
 function escapeHtml(value = '') {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }

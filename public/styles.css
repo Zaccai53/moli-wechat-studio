@@ -370,3 +370,10 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
 .selection-format > span { margin-right:3px; color:var(--muted); font:10px/1.5 var(--ui); }
 .selection-format-status { min-height:17px; margin:4px 18px 0; color:var(--muted); font:10px/1.7 var(--ui); overflow-wrap:anywhere; }
 .selection-format[hidden] { display:none; }
+
+.backup-draft-card { max-height:90vh; overflow-y:auto; }
+.backup-draft-card select, #backupDraftSource { width:100%; max-width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--line); border-radius:6px; padding:10px; background:#f7fbfb; color:var(--ink); }
+#backupDraftSource { height:210px; resize:vertical; font:12px/1.7 var(--mono); }
+.backup-draft-summary, .backup-draft-notice, #backupDraftStatus { overflow-wrap:anywhere; font:12px/1.7 var(--ui); }
+.backup-draft-notice { color:#a6423c; white-space:pre-wrap; }
+.backup-draft-details { white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.7 var(--ui); color:var(--ink-soft); }

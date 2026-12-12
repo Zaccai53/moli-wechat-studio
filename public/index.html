@@ -273,10 +273,27 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
         <button class="button button-primary" id="saveLocalDraftButton" type="button">保存当前为草稿</button>
         <button class="button button-ghost" id="exportLocalButton" type="button">导出本地备份</button>
         <button class="button button-ghost" id="importBackupButton" type="button">导入备份文章</button>
+        <button class="button button-ghost" id="findBackupDraftButton" type="button">从备份找草稿</button>
+        <input id="backupHistoryFileInput" type="file" accept=".json,application/json" hidden>
         <input id="backupFileInput" type="file" accept=".json,application/json" hidden>
       </div>
       <p class="notice">备份文章先加入草稿箱，点击“恢复”后才替换本页。保留最近20份草稿；不导入公众号发布记录。</p>
       <div class="draft-list" id="draftList"></div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="backupDraftModal" aria-labelledby="backupDraftModalTitle" aria-describedby="backupDraftLead">
+    <div class="modal-card modal-wide backup-draft-card">
+      <button class="modal-close" data-close-modal aria-label="关闭备份文章选择">×</button>
+      <span class="modal-kicker">BACKUP ARTICLES</span><h2 id="backupDraftModalTitle">从备份找草稿</h2>
+      <p class="modal-lead" id="backupDraftLead">选择备份中的当前文章或一份历史草稿，核对完整源稿后单独存入本地草稿；本页不替换，不导入发布记录。草稿箱仍保留最近20份。</p>
+      <p class="backup-draft-summary" id="backupDraftFilename"></p>
+      <p class="backup-draft-notice" id="backupDraftNotice"></p>
+      <label class="field-label" for="backupDraftSelect">备份中的文章</label><select id="backupDraftSelect"></select>
+      <p class="backup-draft-summary" id="backupDraftSummary"></p><pre class="backup-draft-details" id="backupDraftDetails"></pre>
+      <label class="field-label" for="backupDraftSource">完整源稿（只读；转载HTML仍按原规则清理后导入）</label><textarea id="backupDraftSource" readonly spellcheck="false"></textarea>
+      <p id="backupDraftStatus" role="status" aria-live="polite"></p>
+      <div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>取消</button><button class="button button-primary" id="confirmBackupDraft" type="button" disabled>将所选存入草稿</button></div>
     </div>
   </dialog>
 
@@ -319,6 +336,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/table-preview.js" defer></script>
   <script src="/image-inspection.js" defer></script>
   <script src="/selection-format.js" defer></script>
+  <script src="/backup-drafts.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>
