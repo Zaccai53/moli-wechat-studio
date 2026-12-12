@@ -156,12 +156,32 @@ function documentSnapshot() {
     position: $('input[name="position"]:checked').value };
 }
 
+// The debounced timer can exist after it has fired. Only committed document
+// acknowledgement, together with the current page and transaction, is reliable.
+let departureGuardActive = false;
+function hasUnsavedChanges() {
+  return editorReady && Boolean(saveInFlight || saveConflict || changedEditGroups().length
+    || JSON.stringify(MoliLocalStore.normalizeDocument(documentSnapshot())) !== JSON.stringify(baseDocument));
+}
+function warnBeforeDeparture(event) {
+  if (!hasUnsavedChanges()) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
+function updateDepartureGuard() {
+  const needed = hasUnsavedChanges();
+  if (needed === departureGuardActive) return;
+  window[needed ? 'addEventListener' : 'removeEventListener']('beforeunload', warnBeforeDeparture);
+  departureGuardActive = needed;
+}
+
 function setSaveStatus(message, error = false, saving = false) {
   $('.document-state').classList.toggle('saving', saving);
   $('.document-state').classList.toggle('error', error);
   $('#saveState').textContent = message;
   $('#mobileSaveWarning').textContent = message;
   $('#mobileSaveWarning').hidden = !error;
+  updateDepartureGuard();
 }
 
 function showSaveConflict(result) {
@@ -228,9 +248,11 @@ async function persistCurrent(options = {}) {
     }
     return result;
   })();
+  updateDepartureGuard();
   try { return await saveInFlight; }
   finally {
     saveInFlight = null;
+    updateDepartureGuard();
     if (followUp && !saveConflict) state.saveTimer = setTimeout(persistCurrent, 450);
   }
 }
@@ -238,6 +260,7 @@ async function persistCurrent(options = {}) {
 function markSaving(groups = ['mode']) {
   contentRevision += 1;
   for (const group of groups) editCounts[group] += 1;
+  updateDepartureGuard();
   if (!editorReady || saveConflict) return;
   setSaveStatus('正在保存…', false, true);
   clearTimeout(state.saveTimer);
@@ -259,6 +282,7 @@ function applyDocument(document, { invalidate = true } = {}) {
   $('#contentWidthInput').value = state.contentWidth;
   $('#contentWidthValue').textContent = `${state.contentWidth}%`;
   switchMode(state.mode);
+  updateDepartureGuard();
 }
 
 function toast(message, type = '') {
@@ -996,6 +1020,7 @@ const editorInitialized = (async () => {
   if (startupIssue) { setSaveStatus(startupIssue, true); toast(startupIssue, 'error'); }
   else setSaveStatus(restoredDocument.found ? '已恢复本地内容' : '尚未保存');
   editorReady = true;
+  updateDepartureGuard();
   $('.app-shell').inert = false;
   $('#startupStatus').hidden = true;
 })();
