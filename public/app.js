@@ -44,6 +44,7 @@ let saveConflict = null;
 let replaceCurrentAll = false;
 let editorReady = false;
 let draftsSession = 0;
+let draftsView = { drafts: [], issue: '', ready: false, unreadable: false };
 let restoringDraft = false;
 let localDraftSave = null;
 let markdownReplacement = false;
@@ -755,19 +756,44 @@ async function saveLocalDraft() {
   return localDraftSave;
 }
 
-async function showDrafts() {
-  const session = ++draftsSession;
-  $('#draftList').textContent = '正在读取本地草稿…';
-  if (!$('#draftsModal').open) $('#draftsModal').showModal();
-  const { drafts, issue } = await localStore.readDrafts();
-  if (session !== draftsSession || !$('#draftsModal').open) return;
+function draftTitleKey(value) {
+  return String(value ?? '').normalize('NFKC').toLowerCase();
+}
+
+function renderDraftList() {
+  const query = draftTitleKey($('#draftSearchInput').value.trim());
+  $('#clearDraftSearch').disabled = !$('#draftSearchInput').value;
+  if (!draftsView.ready) return;
+  const { drafts, issue, unreadable } = draftsView;
+  const visible = query ? drafts.filter(draft => draftTitleKey(draft.title).includes(query)) : drafts;
+  $('#draftSearchCount').textContent = unreadable ? '草稿读取失败' : `显示 ${visible.length} / ${drafts.length} 份草稿`;
   const warning = issue ? `<p class="notice">${escapeHtml(issue)}</p>` : '';
-  $('#draftList').innerHTML = warning + (drafts.length ? drafts.map(draft => `
+  $('#draftList').innerHTML = warning + (visible.length ? visible.map(draft => `
     <div class="draft-item">
       <div><b>${escapeHtml(draft.title)}</b><small>${draft.savedAt ? new Date(draft.savedAt).toLocaleString('zh-CN') : '时间未知'}</small></div>
       <button type="button" data-draft-id="${escapeHtml(draft.id)}">恢复</button>
-    </div>`).join('') : '<div class="empty-drafts">还没有本地草稿。点击“保存当前为草稿”，或在编辑时按 ⌘S 保存一份。</div>');
+    </div>`).join('') : `<div class="empty-drafts">${unreadable ? '请稍后重新打开草稿箱，或导出备份保留原始记录。' : drafts.length ? '没有匹配的草稿标题。请更换关键词或清空查找。' : '还没有本地草稿。点击“保存当前为草稿”，或在编辑时按 ⌘S 保存一份。'}</div>`);
   updateDraftActions();
+}
+
+async function showDrafts() {
+  const session = ++draftsSession;
+  const opening = !$('#draftsModal').open;
+  if (opening) $('#draftSearchInput').value = '';
+  draftsView = { drafts: [], issue: '', ready: false, unreadable: false };
+  $('#draftList').textContent = '正在读取本地草稿…';
+  $('#draftSearchCount').textContent = '正在读取本地草稿…';
+  renderDraftList();
+  if (opening) {
+    $('#draftsModal').showModal();
+    $('#draftSearchInput').focus({ preventScroll: true });
+  }
+  let result;
+  try { result = await localStore.readDrafts(); }
+  catch { result = { drafts: [], unreadable: true, issue: '草稿暂时无法读取，原始记录未更改；请稍后重试或导出备份' }; }
+  if (session !== draftsSession || !$('#draftsModal').open) return;
+  draftsView = { ...result, ready: true };
+  renderDraftList();
 }
 
 async function importBackupArticle() {
@@ -912,6 +938,12 @@ $('#publishButton').addEventListener('click', () => { $('#publishModal').showMod
 $('#publishForm').addEventListener('submit', publishToWechat);
 $('#newWechatDraft').addEventListener('click', reviewWechatDraft);
 $('#settingsButton').addEventListener('click', () => $('#settingsModal').showModal());
+$('#draftSearchInput').addEventListener('input', renderDraftList);
+$('#clearDraftSearch').addEventListener('click', () => {
+  $('#draftSearchInput').value = '';
+  renderDraftList();
+  $('#draftSearchInput').focus({ preventScroll: true });
+});
 $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
 $('#saveLocalDraftButton').addEventListener('click', saveLocalDraft);

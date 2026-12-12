@@ -278,6 +278,14 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
         <input id="backupFileInput" type="file" accept=".json,application/json" hidden>
       </div>
       <p class="notice">备份文章先加入草稿箱，点击“恢复”后才替换本页。保留最近20份草稿；不导入公众号发布记录。</p>
+      <div class="draft-search">
+        <label for="draftSearchInput">查找草稿标题</label>
+        <div class="draft-search-controls">
+          <input id="draftSearchInput" type="text" role="searchbox" placeholder="输入标题关键词" autocomplete="off" aria-describedby="draftSearchCount">
+          <button class="button button-ghost" id="clearDraftSearch" type="button" disabled>清空</button>
+        </div>
+        <p id="draftSearchCount" role="status" aria-live="polite">正在读取本地草稿…</p>
+      </div>
       <div class="draft-list" id="draftList"></div>
     </div>
   </dialog>
