@@ -123,6 +123,13 @@
       if (tag === 'ol') {
         const start = integerAttribute(source.get('start'), -10000, 10000);
         if (start) kept.set('start', start);
+        if (['1', 'a', 'A', 'i', 'I'].includes(source.get('type'))) kept.set('type', source.get('type'));
+        // HTML boolean attributes are true whenever present, even "false".
+        if (source.has('reversed')) kept.set('reversed', '');
+      }
+      if (tag === 'li') {
+        const value = integerAttribute(source.get('value'), -10000, 10000);
+        if (value) kept.set('value', value);
       }
       if (style) kept.set('style', style);
       const serializedAttributes = [...kept].map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`).join('');
