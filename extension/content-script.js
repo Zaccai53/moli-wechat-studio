@@ -387,9 +387,11 @@
     return editableMatchesText(element, text) && verifyStructure(element);
   }
 
-  async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试', verifyStructure = () => true) {
+  async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试', verifyStructure = () => true, ensureCurrent = () => {}) {
+    ensureCurrent();
     pasteIntoEditable(element, html, text);
-    if (await waitForEditableText(element, text, 500, verifyStructure)) return;
+    if (await waitForEditableText(element, text, 500, verifyStructure)) { ensureCurrent(); return; }
+    ensureCurrent();
 
     // Some WeChat editor states cancel the synthetic paste event without
     // applying its clipboard data. Retry at the editor root, then verify the
@@ -405,6 +407,7 @@
     if (!await waitForEditableText(element, text, 500, verifyStructure)) {
       throw new Error(failureMessage);
     }
+    ensureCurrent();
   }
 
   function markdownCodeVerifier(html) {
@@ -1034,62 +1037,118 @@
     }
   }
 
-  async function importRepost(payload) {
-    if (!payload.permissionConfirmed) throw new Error('请先确认已获得转载及修改权限');
-    const tailFile = await validatedTailImageFile(payload.tailImage);
-    const fetched = await chrome.runtime.sendMessage({ type: 'MOLI_FETCH_ARTICLE', url: payload.url });
-    if (!fetched?.ok) throw new Error(fetched?.error || '读取原文失败');
-    const article = parseWechatArticle(fetched.html, fetched.finalUrl || payload.url);
-    const attribution = attributionBlock(article.publisher, article.author);
-    const note = editorNote(payload.bodyNote || payload.note, payload.bodyNoteTitle || '编者按');
-    let content = attribution + article.content;
-    if (note) content = payload.position === 'bottom' ? content + note : attribution + note + article.content;
-    const warnings = imageWarnings(content);
-    const desiredTitle = transformedTitle(article.title, payload);
-    const bodyEditor = findBodyEditor();
-    const desiredFingerprint = contentFingerprint(content);
-    const existingTailBlock = tailImageBlock(matchingImage(bodyEditor, payload.tailImage));
-    const desiredText = plainTextFromHtml(content);
-    const verifyContent = importContentVerifier(content, payload.tailImage);
-    const sameContent = editableMatchesText(bodyEditor, desiredText) && verifyContent(bodyEditor);
-    if (sameContent) {
-      warnings.push('图文正文已是目标内容，已跳过重复写入。');
-    } else {
-      if (existingTailBlock) existingTailBlock.remove();
-      try {
-        await replaceEditableVerified(bodyEditor, content, desiredText,
-          '原文图文结构或链接未能完整写入，请检查当前稿件后手动处理', verifyContent);
-        bodyEditor.dataset.moliImport = desiredFingerprint;
-      } finally {
-        // Retain the already confirmed tail even when replacement cannot be
-        // verified. Never upload a second image to recover an uncertain write.
-        if (existingTailBlock && !matchingImage(bodyEditor, payload.tailImage)) bodyEditor.append(existingTailBlock);
-      }
-    }
-    if (!sameContent && !existingTailBlock && payload.tailImage) {
-      const fingerprints = new Set(String(bodyEditor.dataset.moliImages || '').split(',').filter(Boolean));
-      fingerprints.delete(imageFingerprint(payload.tailImage));
-      bodyEditor.dataset.moliImages = [...fingerprints].join(',');
-    }
-    const imageResult = await pasteImageIntoEditable(bodyEditor, payload.tailImage, { file: tailFile });
-    if (imageResult.duplicate && imageResult.movedToEnd) warnings.push('全文中已存在相同尾图，已保留并移动到文章结尾。');
-    else if (imageResult.duplicate) warnings.push('全文中已存在相同尾图，已跳过重复添加。');
-    if (imageResult.inserted) warnings.push('尾图已显示，保存前请确认公众号完成图片转存。');
-    // Do not label stale/partial body content with the new article's metadata.
-    if (!editableMatchesText(bodyEditor, desiredText) || !verifyContent(bodyEditor)) {
-      throw new Error('原文图文结构或链接未能确认，未更新标题和来源；请检查当前稿件后手动处理');
-    }
-    if (normalizedText(currentTitle()) === normalizedText(desiredTitle)) {
-      warnings.push('标题已是目标内容，已跳过重复写入。');
-    } else {
-      await setTitle(desiredTitle);
-    }
-    await setArticleMetadata({ ...article, title: '' });
-    if (!article.isOriginal) warnings.push('未检测到原创标识，已按普通新文章导入。');
-    return {
-      message: `已导入《${article.title}》`,
-      warnings
+  // Watch only the fields this read may replace. No observer of incidental
+  // editor mutations: exact snapshots conservatively reject those at write time.
+  function captureImportRead(intent = ++editorWriteIntent) {
+    const editor = findBodyEditor();
+    if (!editor) throw new Error('未找到正文编辑器，请确认当前是图文编辑页');
+    const selectors = [SELECTORS.titleEditor, SELECTORS.hiddenTitle, SELECTORS.author,
+      SELECTORS.digest, SELECTORS.sourceUrl];
+    const fields = selectors.map(names => findFirst(names));
+    const value = node => node ? ('value' in node ? node.value : node.textContent) : null;
+    const values = fields.map(value);
+    const html = editor.innerHTML, text = editor.textContent, identity = importContentIdentity(editor);
+    let changed = false, reading = true;
+    const onInput = event => {
+      if ([editor, ...fields].some(node => node && (node === event.target || node.contains?.(event.target)))) changed = true;
     };
+    const documents = [...new Set([document, editor.ownerDocument])];
+    for (const doc of documents) {
+      doc.addEventListener('input', onInput, true);
+      doc.addEventListener('change', onInput, true);
+    }
+    return {
+      editor,
+      ownsEditor() { return intent === editorWriteIntent && editor.isConnected && findBodyEditor() === editor; },
+      check() {
+        if (intent !== editorWriteIntent || !editor.isConnected || findBodyEditor() !== editor
+          || selectors.some((names, index) => findFirst(names) !== fields[index])
+          || (reading && (changed || editor.innerHTML !== html || editor.textContent !== text
+            || importContentIdentity(editor) !== identity || fields.some((node, index) => value(node) !== values[index])))) {
+          throw new Error('读取期间文章或写入操作已改变，本次原文未继续覆盖；请检查当前稿件后重新读取');
+        }
+      },
+      release() {
+        if (!reading) return;
+        reading = false;
+        for (const doc of documents) {
+          doc.removeEventListener('input', onInput, true);
+          doc.removeEventListener('change', onInput, true);
+        }
+      }
+    };
+  }
+
+  async function importRepost(payload, readGuard) {
+    if (!payload.permissionConfirmed) throw new Error('请先确认已获得转载及修改权限');
+    const read = readGuard || captureImportRead();
+    try {
+      read.check();
+      const tailFile = await validatedTailImageFile(payload.tailImage);
+      read.check();
+      const fetched = await chrome.runtime.sendMessage({ type: 'MOLI_FETCH_ARTICLE', url: payload.url });
+      read.check();
+      if (!fetched?.ok) throw new Error(fetched?.error || '读取原文失败');
+      const article = parseWechatArticle(fetched.html, fetched.finalUrl || payload.url);
+      const attribution = attributionBlock(article.publisher, article.author);
+      const note = editorNote(payload.bodyNote || payload.note, payload.bodyNoteTitle || '编者按');
+      let content = attribution + article.content;
+      if (note) content = payload.position === 'bottom' ? content + note : attribution + note + article.content;
+      const warnings = imageWarnings(content);
+      const desiredTitle = transformedTitle(article.title, payload);
+      const bodyEditor = read.editor;
+      const desiredFingerprint = contentFingerprint(content);
+      const existingTailBlock = tailImageBlock(matchingImage(bodyEditor, payload.tailImage));
+      const desiredText = plainTextFromHtml(content);
+      const verifyContent = importContentVerifier(content, payload.tailImage);
+      const sameContent = editableMatchesText(bodyEditor, desiredText) && verifyContent(bodyEditor);
+      read.check();
+      // The read is now complete. Later checks protect against a newer write
+      // intent or a replaced editor, rather than comparing our own new content.
+      read.release();
+      if (sameContent) {
+        warnings.push('图文正文已是目标内容，已跳过重复写入。');
+      } else {
+        if (existingTailBlock) existingTailBlock.remove();
+        try {
+          await replaceEditableVerified(bodyEditor, content, desiredText,
+            '原文图文结构或链接未能完整写入，请检查当前稿件后手动处理', verifyContent, () => read.check());
+          read.check();
+          bodyEditor.dataset.moliImport = desiredFingerprint;
+        } finally {
+          // Retain the confirmed tail only while this operation still owns the
+          // editor. A newer write owns its own complete body and tail choice.
+          if (existingTailBlock && read.ownsEditor() && !matchingImage(bodyEditor, payload.tailImage)) bodyEditor.append(existingTailBlock);
+        }
+      }
+      if (!sameContent && !existingTailBlock && payload.tailImage) {
+        const fingerprints = new Set(String(bodyEditor.dataset.moliImages || '').split(',').filter(Boolean));
+        fingerprints.delete(imageFingerprint(payload.tailImage));
+        bodyEditor.dataset.moliImages = [...fingerprints].join(',');
+      }
+      read.check();
+      const imageResult = await pasteImageIntoEditable(bodyEditor, payload.tailImage, { file: tailFile, ensureCurrent: () => read.check() });
+      read.check();
+      if (imageResult.duplicate && imageResult.movedToEnd) warnings.push('全文中已存在相同尾图，已保留并移动到文章结尾。');
+      else if (imageResult.duplicate) warnings.push('全文中已存在相同尾图，已跳过重复添加。');
+      if (imageResult.inserted) warnings.push('尾图已显示，保存前请确认公众号完成图片转存。');
+      // Do not label stale/partial body content with the new article's metadata.
+      if (!editableMatchesText(bodyEditor, desiredText) || !verifyContent(bodyEditor)) {
+        throw new Error('原文图文结构或链接未能确认，未更新标题和来源；请检查当前稿件后手动处理');
+      }
+      if (normalizedText(currentTitle()) === normalizedText(desiredTitle)) {
+        warnings.push('标题已是目标内容，已跳过重复写入。');
+      } else {
+        await setTitle(desiredTitle);
+      }
+      read.check();
+      await setArticleMetadata({ ...article, title: '' });
+      if (!article.isOriginal) warnings.push('未检测到原创标识，已按普通新文章导入。');
+      return {
+        message: `已导入《${article.title}》`,
+        warnings
+      };
+    } finally { read.release(); }
   }
 
   function nativeRepostNotReady(message) {
@@ -1481,6 +1540,10 @@
   }
 
   async function handleAction(action, payload) {
+    // Searching native repost records a possible automatic public import; it
+    // is a write intent. STATUS and article inspection remain read-only.
+    const intent = ['APPLY_MARKDOWN', 'SEARCH_NATIVE_REPOST', 'IMPORT_REPOST',
+      'APPLY_NATIVE_REPOST', 'ENHANCE_NATIVE_REPOST'].includes(action) ? ++editorWriteIntent : editorWriteIntent;
     switch (action) {
       case 'STATUS': return editorStatus();
       case 'GET_REPOST_ARTICLE': {
@@ -1499,10 +1562,14 @@
       case 'SEARCH_NATIVE_REPOST':
         await clearPendingNativeApply();
         return searchNativeRepost(payload);
-      case 'IMPORT_REPOST':
-        await clearPendingNativeApply();
-        await clearPendingPublicFallback();
-        return queueImportRepost(payload);
+      case 'IMPORT_REPOST': {
+        const read = payload.permissionConfirmed ? captureImportRead(intent) : null;
+        try {
+          await clearPendingNativeApply();
+          await clearPendingPublicFallback();
+          return await queueImportRepost(payload, read);
+        } finally { read?.release(); }
+      }
       case 'APPLY_NATIVE_REPOST': return applyNativeRepost(payload);
       case 'ENHANCE_NATIVE_REPOST': return applyNativeRepost(payload);
       case 'SAVE_DRAFT': return clickNative('save', SELECTORS.save, '保存为草稿');
@@ -1512,11 +1579,13 @@
     }
   }
 
+  let editorWriteIntent = 0;
   let importQueue = Promise.resolve();
-  function queueImportRepost(payload) {
-    const current = importQueue.then(() => importRepost(payload));
+  function queueImportRepost(payload, readGuard) {
+    const read = readGuard || (payload.permissionConfirmed ? captureImportRead() : null);
+    const current = importQueue.then(() => importRepost(payload, read));
     importQueue = current.catch(() => {});
-    return current;
+    return current.finally(() => read?.release());
   }
 
   window.addEventListener('message', async event => {

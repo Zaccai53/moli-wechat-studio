@@ -47,7 +47,7 @@ function flow({ before, desired, failure = false }) {
   const body = fragment(before); body.dataset = { moliImport: 'forced-identical-hash' };
   const changes = [], article = { title: '新标题', sourceUrl: 'https://mp.weixin.qq.com/s/new', content: desired };
   const text = root => (root.nodeName === '#text' ? root.value : (root.childNodes || []).map(text).join(''));
-  const c = vm.createContext({ URL, MoliArticleHtml: { parseInertHtml: fragment }, chrome: { runtime: { async sendMessage() { return { ok: true }; } } },
+  const c = vm.createContext({ URL, captureImportRead: () => ({ editor: body, check() {}, release() {} }), MoliArticleHtml: { parseInertHtml: fragment }, chrome: { runtime: { async sendMessage() { return { ok: true }; } } },
     validatedTailImageFile: async () => null, parseWechatArticle: () => article, attributionBlock: () => '', editorNote: () => '',
     imageWarnings: () => [], transformedTitle: t => t, currentTitle: () => '原标题', setTitle: async () => changes.push('title'),
     setArticleMetadata: async () => changes.push('metadata'), findBodyEditor: () => body, contentFingerprint: () => 'forced-identical-hash',
