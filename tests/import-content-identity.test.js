@@ -27,12 +27,17 @@ for (const [name, before, after] of [
   ['ordered list type', '<ol type="I"><li>甲</li></ol>', '<ol><li>甲</li></ol>'],
   ['ordered list direction', '<ol reversed><li>甲</li></ol>', '<ol><li>甲</li></ol>'],
   ['list item value', '<ol><li value="7">甲</li></ol>', '<ol><li>甲</li></ol>'],
+  ['definition list removed', '<dl><dt>时间</dt><dd>周五</dd></dl>', '<p>时间周五</p>'],
+  ['definition term versus description', '<dl><dt>甲</dt><dd>乙</dd></dl>', '<dl><dd>甲</dd><dt>乙</dt></dl>'],
+  ['definition grouping', '<dl><dt>甲</dt><dt>乙</dt><dd>丙</dd></dl>', '<dl><dt>甲</dt><dd>乙</dd><dd>丙</dd></dl>'],
+  ['nested definition removed', '<dl><dt>甲</dt><dd><dl><dt>乙</dt><dd>丙</dd></dl></dd></dl>', '<dl><dt>甲</dt><dd>乙丙</dd></dl>'],
   ['code structure', '<pre><code>code()</code></pre>', '<p>code()</p>'],
   ['ZWJ text remains meaningful', '<p>👨‍👩‍👧‍👦</p>', '<p>👨👩👧👦</p>'],
 ]) test(`import identity distinguishes ${name}`, () => assert.notEqual(identity(before), identity(after)));
 for (const [name, before, after] of [
   ['editor wrappers and markers', '<p>甲<a href="/a">乙</a><img src="/a.png"></p>', '<section class="editor"><div data-editor="1">甲</div><p><a href="/a" target="_blank" rel="noopener"><span>乙</span></a><img src="/a.png" class="upload" data-editor="yes"></p></section>'],
   ['relative and normalized absolute URLs', '<a href="../next">链接</a><img src="/a/../b.png">', '<a href="https://SOURCE.example:443/next">链接</a><img src="https://source.example/b.png">'],
+  ['definition editor wrappers', '<dl><dt>时间</dt><dd>周五</dd></dl>', '<section><dl><div><dt><span>时间</span></dt><dd><p>周五</p></dd></div></dl></section>'],
   ['entities and text wrappers', '<p>A &amp; B</p>', '<div>A <span>&amp;</span> B</div>'],
   ['implicit reversed list start', '<ol reversed><li>甲</li><li>乙</li></ol>', '<ol reversed start="2"><li>甲</li><li>乙</li></ol>'],
   ['default list and cell attributes', '<ol><li>甲</li></ol><table><tr><td>乙</td></tr></table>', '<ol start="1" type="1"><li>甲</li></ol><table><tbody><tr><td colspan="1" rowspan="1">乙</td></tr></tbody></table>'],
@@ -43,7 +48,7 @@ test('import identity excludes only the known tail image and retains article ima
   assert.equal(context.importContentIdentity(root, { omit: tail }), identity('<p>正文</p><img src="/article.png">'));
   assert.notEqual(context.importContentIdentity(root, { omit: tail }), identity('<p>正文</p>'));
 });
-function flow({ before, desired, failure = false }) {
+function flow({ before, desired, failure = false, inserted = desired }) {
   const body = fragment(before); body.dataset = { moliImport: 'forced-identical-hash' };
   const changes = [], article = { title: '新标题', sourceUrl: 'https://mp.weixin.qq.com/s/new', content: desired };
   const text = root => (root.nodeName === '#text' ? root.value : (root.childNodes || []).map(text).join(''));
@@ -55,7 +60,7 @@ function flow({ before, desired, failure = false }) {
     normalizedText: value => String(value || '').replace(/\s/g, ''), pasteImageIntoEditable: async () => ({}),
     async replaceEditableVerified(element, html, _text, _message, verify) {
       changes.push('body'); if (failure) throw Error('synthetic body failure');
-      element.childNodes = fragment(html).childNodes; assert(verify(element));
+      element.childNodes = fragment(inserted).childNodes; assert(verify(element), 'body structure was not preserved');
     } });
   Object.defineProperty(body, 'textContent', { get: () => text(body) });
   vm.runInContext(functions + source.slice(source.indexOf('  function editableMatchesText('), source.indexOf('  async function appendEditableVerified('))
@@ -89,4 +94,17 @@ test('verified replacement waits for resources even when its text already matche
   assert.equal(await c.waitForEditableText(body, '正文', 0, verify), false);
   setTimeout(() => { body.childNodes = fragment('<p>正文</p><img src="/new.png">').childNodes; }, 20);
   assert.equal(await c.waitForEditableText(body, '正文', 200, verify), true);
+});
+
+test('definition import replaces equal text and forced equal hash before updating metadata', async () => {
+  const f = flow({ before: '<p>时间周五地点鼓楼</p>', desired: '<dl><dt>时间</dt><dd>周五</dd><dt>地点</dt><dd>鼓楼</dd></dl>' });
+  await f.run(); assert.deepEqual(f.changes, ['body', 'title', 'metadata']);
+});
+test('definition import rejects a flattened writer and leaves title and metadata untouched', async () => {
+  const f = flow({ before: '<p>旧稿</p>', desired: '<dl><dt>时间</dt><dd>周五</dd></dl>', inserted: '<p>时间周五</p>' });
+  await assert.rejects(f.run(), /body structure was not preserved/); assert.deepEqual(f.changes, ['body']);
+});
+test('definition import accepts equivalent editor wrappers without duplicating the article', async () => {
+  const f = flow({ before: '<section><dl><div><dt>时间</dt><dd><p>周五</p></dd></div></dl></section>', desired: '<dl><dt>时间</dt><dd>周五</dd></dl>' });
+  const result = await f.run(); assert.deepEqual(f.changes, ['title', 'metadata']); assert.match(result.warnings.join(''), /跳过重复写入/);
 });

@@ -2,7 +2,7 @@
   'use strict';
 
   const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-  const ALLOWED_TAGS = new Set(('a b blockquote br caption code col colgroup del div em figcaption figure '
+  const ALLOWED_TAGS = new Set(('a b blockquote br caption code col colgroup dd del div dl dt em figcaption figure '
     + 'h1 h2 h3 h4 h5 h6 hr i img li ol p pre s section small span strong sub sup '
     + 'table tbody td tfoot th thead tr u ul').split(' '));
   const DROP_CONTENT = new Set(('base button embed form head iframe input link math meta noscript object '

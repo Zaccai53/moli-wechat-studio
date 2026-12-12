@@ -531,7 +531,7 @@
       if (!value) return '';
       try { return new URL(value, baseUrl).href; } catch { return String(value); }
     };
-    const structures = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI',
+    const structures = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'DL', 'DT', 'DD',
       'TABLE', 'TR', 'TD', 'TH', 'PRE', 'CODE', 'BLOCKQUOTE', 'HR']);
     const visit = node => {
       if (node === omit) return;
