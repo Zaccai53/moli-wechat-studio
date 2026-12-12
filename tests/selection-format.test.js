@@ -27,3 +27,5 @@ test('composition and unavailable/hidden mode cannot format the source',()=>{con
 test('empty selection reports guidance without changing source or focus',()=>{const f=fixture();f.editor.setSelectionRange(2,2);f.click();assert.equal(f.commands,0);assert.match(f.status.textContent,/先.*选中/);assert.equal(f.doc.activeElement,undefined)});
 
 test('inline code refuses a selection touching an existing delimiter outside its range',()=>{assert.ok(Format.plan('`code`',1,5,'code').error);assert.ok(Format.plan('before`x',0,6,'code').error)});
+
+test('a long selection with many delimiter runs does not exceed the JavaScript argument limit',()=>{const source='`a'.repeat(150000),p=Format.plan(source,0,source.length,'code');assert.ok(!p.error);assert.equal(p.value.slice(p.selectionStart,p.selectionEnd),source);assert.ok(p.text.startsWith('`` '));});

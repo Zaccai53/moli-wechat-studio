@@ -14,7 +14,7 @@
     let text, offset;
     if (kind === 'code') {
       if (source[start - 1] === '`' || source[end] === '`') return { error: '选区紧邻已有反引号，请手动核对 Markdown；原稿未修改' };
-      const longest = Math.max(0, ...(selected.match(/`+/g) || []).map(run => run.length));
+      const longest = (selected.match(/`+/g) || []).reduce((length, run) => Math.max(length, run.length), 0);
       const delimiter = '`'.repeat(longest + 1);
       // CommonMark strips one surrounding space only when both are present.
       // Padding also separates literal boundary backticks from the delimiter.
