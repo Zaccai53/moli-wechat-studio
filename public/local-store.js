@@ -183,7 +183,10 @@
     const fallback = normalizeDocument({ version: 1, mode: 'write', markdown: '', ...defaults });
     const legacy = create(getStorage, defaults);
     const failed = error => ({ ok: false, error: storageError(error) });
-    let opening;
+    let opening, connection;
+    function invalidate(db) {
+      if (connection === db) { opening = null; connection = null; }
+    }
 
     function open() {
       if (!opening) opening = new Promise((resolve, reject) => {
@@ -196,7 +199,9 @@
         request.onsuccess = () => {
           const db = request.result;
           if (blocked) { db.close(); return; }
-          db.onversionchange = () => { db.close(); opening = null; };
+          connection = db;
+          db.onclose = () => invalidate(db);
+          db.onversionchange = () => { db.close(); invalidate(db); };
           resolve(db);
         };
       }).catch(error => { opening = null; throw error; });
@@ -208,7 +213,14 @@
     async function transact(mode, operation) {
       const db = await open();
       return new Promise((resolve, reject) => {
-        const tx = db.transaction('records', mode);
+        let tx;
+        try { tx = db.transaction('records', mode); }
+        catch (error) {
+          // No transaction began. Report this operation's failure, then let
+          // the next explicit operation reopen; never replay a write here.
+          if (error?.name === 'InvalidStateError') invalidate(db);
+          throw error;
+        }
         const store = tx.objectStore('records');
         const values = {};
         let pending = RECORD_KEYS.length, result, failure;
