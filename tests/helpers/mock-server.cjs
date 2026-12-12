@@ -23,7 +23,7 @@ function mockServer({ host = '127.0.0.1', onUpstream = () => {}, respond = () =>
         const result = url.pathname.endsWith('/token')
           ? { access_token: 'synthetic-token', expires_in: 7200 }
           : url.pathname.endsWith('/draft/add') ? { media_id: 'synthetic-draft' } : { publish_id: 'synthetic-publish' };
-        return { ok: true, status: 200, async json() { return result; } };
+        return { ok: true, status: 200, async json() { return result; }, async arrayBuffer() { return Buffer.from(JSON.stringify(result)); } };
       }
       if (url.hostname === 'mp.weixin.qq.com') {
         return { ok: true, status: 200, url: url.href, body: new Response('<div id="js_content">合成文章</div>').body, async text() { return '<div id="js_content">合成文章</div>'; }, async arrayBuffer() { return Buffer.from('<div id="js_content">合成文章</div>'); } };

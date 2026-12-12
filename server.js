@@ -32,7 +32,17 @@ async function fetchJsonWithTimeout(url, options = {}) {
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
-    const result = await response.json();
+    const bytes = await response.arrayBuffer();
+    let result;
+    try {
+      // Fetch's JSON decoder replaces malformed UTF-8. A repaired identifier
+      // must never become a credential or a confirmed state-changing receipt.
+      result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      const error = new Error('微信接口响应不是有效的 UTF-8 JSON，未确认接口结果');
+      error.status = 502;
+      throw error;
+    }
     return { response, result };
   } catch (error) {
     if (error?.name === 'AbortError') {
@@ -43,6 +53,7 @@ async function fetchJsonWithTimeout(url, options = {}) {
     throw error;
   } finally {
     clearTimeout(timeout);
+    controller.abort();
   }
 }
 

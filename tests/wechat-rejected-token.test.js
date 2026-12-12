@@ -8,7 +8,7 @@ const { mockServer } = require('./helpers/mock-server.cjs');
 const source = fs.readFileSync(process.env.MOLI_TEST_SERVER_SOURCE || path.join(__dirname, '../server.js'), 'utf8')
   + '\nmodule.exports.testCall = callWechat; module.exports.testToken = getAccessToken;'
   + '\nmodule.exports.testExpire = () => { tokenCache.expiresAt = 0; };';
-const response = (result, ok = true) => ({ ok, status: ok ? 200 : 503, async json() { return result; } });
+const response = (result, ok = true) => ({ ok, status: ok ? 200 : 503, async json() { return result; }, async arrayBuffer() { return Buffer.from(JSON.stringify(result)); } });
 const credential = value => response({ access_token: value, expires_in: 7200 });
 const tokens = f => f.calls.filter(c => c.path.endsWith('/token')).length;
 const writes = f => f.calls.filter(c => !c.path.endsWith('/token')).length;

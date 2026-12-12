@@ -7,7 +7,7 @@ const { once } = require('node:events');
 const { mockServer } = require('./helpers/mock-server.cjs');
 const source = fs.readFileSync(process.env.MOLI_TEST_SERVER_SOURCE || path.join(__dirname, '../server.js'), 'utf8')
   + '\nmodule.exports.testToken = getAccessToken; module.exports.testExpire = () => { tokenCache.expiresAt = 0; };';
-const response = (result, ok = true) => ({ok, status:ok ? 200 : 503, async json() { return result; }});
+const response = (result, ok = true) => ({ok, status:ok ? 200 : 503, async json() { return result; }, async arrayBuffer() { return Buffer.from(JSON.stringify(result)); }});
 const valid = {access_token:'synthetic-token',expires_in:7200};
 const tokenCalls = f => f.calls.filter(c => c.path.endsWith('/token')).length;
 function fixture(respond) { return mockServer({source,respond}); }

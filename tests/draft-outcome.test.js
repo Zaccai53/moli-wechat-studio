@@ -45,8 +45,8 @@ for(const mode of ['token failure','write transport failure','write invalid JSON
  const {mockServer}=require('./helpers/mock-server.cjs');const fixture=mockServer({respond:async url=>{
   if(url.pathname.endsWith('/token')){if(mode==='token failure')throw Error('synthetic token network failure');return undefined;}
   if(mode==='write transport failure')throw TypeError('synthetic append then disconnect');
-  if(mode==='write invalid JSON')return{ok:true,json:async()=>{throw SyntaxError('synthetic bad JSON')}};
-  if(mode==='write explicit error')return{ok:false,json:async()=>({errcode:123,errmsg:'synthetic remote error'})};
+  if(mode==='write invalid JSON')return{ok:true,json:async()=>{throw SyntaxError('synthetic bad JSON')},arrayBuffer:async()=>Buffer.from('{')};
+  if(mode==='write explicit error')return{ok:false,json:async()=>({errcode:123,errmsg:'synthetic remote error'}),arrayBuffer:async()=>Buffer.from(JSON.stringify({errcode:123,errmsg:'synthetic remote error'}))};
  }});fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');t.after(()=>new Promise(r=>{fixture.server.closeAllConnections();fixture.server.close(r)}));
  const result=await post(fixture.server.address().port,{title:mode==='local validation'?'':'synthetic-title',content:'<p>body</p>',thumbMediaId:'synthetic-cover'});
  const writes=fixture.calls.filter(call=>call.path.endsWith('/draft/add')).length;
@@ -79,7 +79,7 @@ for(const [name,receipt,valid]of publishReceiptCases)test(`publish receipt front
 });
 for(const [name,receipt,valid]of publishReceiptCases)test(`publish receipt HTTP: ${name}`,async t=>{
  const {mockServer}=require('./helpers/mock-server.cjs');const serverSource=process.env.MOLI_PUBLISH_SERVER_SOURCE?fs.readFileSync(process.env.MOLI_PUBLISH_SERVER_SOURCE,'utf8'):undefined;
- const f=mockServer({source:serverSource,respond:async url=>url.pathname.endsWith('/freepublish/submit')?{ok:true,status:200,json:async()=>receipt}:undefined});
+ const f=mockServer({source:serverSource,respond:async url=>url.pathname.endsWith('/freepublish/submit')?{ok:true,status:200,json:async()=>receipt,arrayBuffer:async()=>Buffer.from(JSON.stringify(receipt))}:undefined});
  f.startServer(0);await once(f.server,'listening');t.after(()=>new Promise(r=>{f.server.closeAllConnections();f.server.close(r)}));
  const result=await post(f.server.address().port,{mediaId:'synthetic-known'},'/api/wechat/publish');
  assert.equal(f.calls.filter(x=>x.path.endsWith('/freepublish/submit')).length,1);
