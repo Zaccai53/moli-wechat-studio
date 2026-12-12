@@ -32,7 +32,7 @@ const { web: importNames } = require('./import-order-fixture.js');
       await page.setContent(html);
       await page.addScriptTag({ path: path.join(root, 'tests/local-storage-harness.js') });
       await page.evaluate(({ values, failures }) => MoliStorageHarness.install(values, failures), { values, failures });
-      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'extension/lib/text-file.js', 'public/local-store.js', 'public/backup-document.js', 'public/article-export.js', 'public/article-outline.js', 'public/source-find.js', 'public/reading-stats.js', 'public/table-preview.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js', 'tests/draft-restore-fixture.js', 'tests/markdown-replacement-fixture.js', 'tests/article-outline-fixture.js', 'tests/source-find-fixture.js', 'tests/reading-stats-fixture.js', 'tests/table-preview-fixture.js']) {
+      for (const file of ['extension/lib/vendor/markdown-it.umd.min.js', 'extension/lib/inline-markdown.js', 'extension/lib/article-html.js', 'extension/lib/text-file.js', 'public/local-store.js', 'public/backup-document.js', 'public/article-export.js', 'public/article-outline.js', 'public/source-find.js', 'public/reading-stats.js', 'public/table-preview.js', 'public/image-inspection.js', 'public/app.js', 'tests/local-storage-fixture.js', 'tests/publish-flow-fixture.js', 'tests/import-order-fixture.js', 'tests/clipboard-fixture.js', 'tests/draft-restore-fixture.js', 'tests/markdown-replacement-fixture.js', 'tests/article-outline-fixture.js', 'tests/source-find-fixture.js', 'tests/reading-stats-fixture.js', 'tests/table-preview-fixture.js', 'tests/image-inspection-fixture.js']) {
         await page.addScriptTag({ path: path.join(root, file) });
       }
       await page.waitForFunction(() => !document.querySelector('.app-shell').inert);
@@ -49,6 +49,11 @@ const { web: importNames } = require('./import-order-fixture.js');
         }
         console.log(`local storage: ${config.name}: passed`);
       } finally { await page.close(); }
+    }
+    for (const name of ['states and completion','stale selection','read-only inspection','keyboard and empty']) {
+      const page=await browser.newPage();
+      try { await load(page); await page.evaluate(name=>MoliImageInspectionTests.run(name),name); console.log(`Image inspection: ${name}: passed`); }
+      finally { await page.close(); }
     }
     for (const name of ['wide and fitting','nested structure','readonly preview','clean output']) {
       const page=await browser.newPage();

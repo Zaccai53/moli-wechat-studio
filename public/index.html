@@ -119,6 +119,7 @@
             <strong id="previewModeLabel">手机阅读</strong>
           </div>
           <div class="preview-actions">
+            <button class="tool-button" id="imageInspectionButton" type="button" aria-haspopup="dialog" aria-controls="imageInspectionModal" aria-expanded="false" title="检查本浏览器中的图片加载情况，不代表微信转存结果">图片（0）</button>
             <button class="tool-button" id="outlineButton" type="button" aria-haspopup="dialog" aria-controls="outlineModal" aria-expanded="false">目录</button>
             <button class="tool-button" id="exportHtmlButton" type="button" title="下载当前标题、署名与排版正文；外链图片仍需联网">导出 HTML</button>
           </div>
@@ -275,6 +276,18 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
     </div>
   </dialog>
 
+  <dialog class="modal" id="imageInspectionModal" aria-labelledby="imageInspectionTitle" aria-describedby="imageInspectionLead">
+    <div class="modal-card">
+      <button class="modal-close" data-close-modal aria-label="关闭">×</button>
+      <span class="modal-kicker">IMAGE CHECK</span>
+      <h2 id="imageInspectionTitle">正文图片检查</h2>
+      <p class="modal-lead" id="imageInspectionLead">查看整篇正文在本浏览器中的加载情况，选择后定位预览。已加载不代表微信已完成转存，发布前仍需另行确认。</p>
+      <p class="image-inspection-count" id="imageInspectionCount" role="status" aria-live="polite"></p>
+      <p id="imageInspectionEmpty">当前正文没有图片。</p>
+      <ol class="image-inspection-list" id="imageInspectionList" aria-label="正文图片"></ol>
+    </div>
+  </dialog>
+  <p class="sr-only" id="imageInspectionStatus" role="status" aria-live="polite"></p>
   <dialog class="modal" id="outlineModal" aria-labelledby="outlineTitle" aria-describedby="outlineLead">
     <div class="modal-card outline-card">
       <button class="modal-close" data-close-modal aria-label="关闭">×</button>
@@ -300,6 +313,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/source-find.js" defer></script>
   <script src="/reading-stats.js" defer></script>
   <script src="/table-preview.js" defer></script>
+  <script src="/image-inspection.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>
