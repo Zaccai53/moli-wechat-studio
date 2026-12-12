@@ -80,6 +80,10 @@ const sourceFind = MoliSourceFind.create({ editor: markdownInput, button: $('#so
   writeMode: () => state.mode === 'write', available: () => editorReady && state.mode === 'write'
     && !markdownInput.disabled && !markdownInput.readOnly });
 
+const selectionFormat = MoliSelectionFormat.create({ editor: markdownInput, toolbar: $('#selectionFormat'),
+  status: $('#selectionFormatStatus'), available: () => editorReady && state.mode === 'write'
+    && !markdownInput.disabled && !markdownInput.readOnly });
+
 function escapeHtml(value = '') {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
@@ -146,6 +150,7 @@ function render() {
   updateSpectrum();
   articleOutline.refresh();
   sourceFind.refresh();
+  selectionFormat.refresh();
 }
 
 function updateSpectrum() {
@@ -1002,6 +1007,7 @@ const editorInitialized = (async () => {
   if (startupIssue) { setSaveStatus(startupIssue, true); toast(startupIssue, 'error'); }
   else setSaveStatus(restoredDocument.found ? '已恢复本地内容' : '尚未保存');
   editorReady = true;
+  selectionFormat.refresh();
   $('.app-shell').inert = false;
   $('#startupStatus').hidden = true;
 })();

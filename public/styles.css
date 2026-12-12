@@ -365,3 +365,8 @@ input[type="range"]::-webkit-slider-thumb { width: 13px; height: 13px; appearanc
 .image-inspection-label { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--ink); font: 13px/1.6 var(--ui); }
 .image-inspection-state { grid-column: 2; color: var(--muted); font: 11px/1.6 var(--ui); }
 .image-inspection-state[data-state="failed"] { color: #a6423c; }
+
+.selection-format { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 18px 0; }
+.selection-format > span { margin-right:3px; color:var(--muted); font:10px/1.5 var(--ui); }
+.selection-format-status { min-height:17px; margin:4px 18px 0; color:var(--muted); font:10px/1.7 var(--ui); overflow-wrap:anywhere; }
+.selection-format[hidden] { display:none; }

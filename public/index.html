@@ -82,6 +82,10 @@
             <div class="source-find-actions"><button type="button" id="sourceFindPrevious">上一处</button><button type="button" id="sourceFindNext">下一处</button><button type="button" id="sourceReplace">替换此处</button><button type="button" id="sourceReplaceAll">全部替换（0处）</button></div>
             <p id="sourceFindStatus" role="status" aria-live="polite">输入要查找的原稿文字</p><small>区分大小写，按字面匹配；替换可在原稿中撤销。</small>
           </section>
+          <div class="selection-format" id="selectionFormat" role="group" aria-label="选区 Markdown 排版">
+            <span>选区排版</span><button class="tool-button" type="button" data-source-format="bold" title="选中单行文字后插入加粗标记">加粗</button><button class="tool-button" type="button" data-source-format="italic" title="选中单行文字后插入斜体标记">斜体</button><button class="tool-button" type="button" data-source-format="code" title="选中单行文字后插入行内代码标记">行内代码</button>
+          </div>
+          <p class="selection-format-status" id="selectionFormatStatus" role="status" aria-live="polite">选中单行文字后排版，可在原稿中撤销。</p>
           <label class="sr-only" for="markdownInput">Markdown 内容</label>
           <textarea id="markdownInput" spellcheck="false"></textarea>
           <div class="editor-footer">
@@ -314,6 +318,7 @@ WECHAT_APP_SECRET=你的AppSecret npm start</pre>
   <script src="/reading-stats.js" defer></script>
   <script src="/table-preview.js" defer></script>
   <script src="/image-inspection.js" defer></script>
+  <script src="/selection-format.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>
