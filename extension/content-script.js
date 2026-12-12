@@ -378,18 +378,18 @@
       : '正文增补后未能确认原文完整，请检查当前稿件后手动处理');
   }
 
-  async function waitForEditableText(element, text, timeout = 500) {
+  async function waitForEditableText(element, text, timeout = 500, verifyStructure = () => true) {
     const startedAt = Date.now();
     while (Date.now() - startedAt < timeout) {
-      if (editableMatchesText(element, text)) return true;
+      if (editableMatchesText(element, text) && verifyStructure(element)) return true;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    return editableMatchesText(element, text);
+    return editableMatchesText(element, text) && verifyStructure(element);
   }
 
   async function replaceEditableVerified(element, html, text, failureMessage = '内容未能写入公众号编辑器，请刷新页面后重试', verifyStructure = () => true) {
     pasteIntoEditable(element, html, text);
-    if (await waitForEditableText(element, text) && verifyStructure(element)) return;
+    if (await waitForEditableText(element, text, 500, verifyStructure)) return;
 
     // Some WeChat editor states cancel the synthetic paste event without
     // applying its clipboard data. Retry at the editor root, then verify the
@@ -402,7 +402,7 @@
       bubbles: true, composed: true, inputType: 'insertFromPaste', data: text
     }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
-    if (!await waitForEditableText(element, text) || !verifyStructure(element)) {
+    if (!await waitForEditableText(element, text, 500, verifyStructure)) {
       throw new Error(failureMessage);
     }
   }
@@ -513,6 +513,58 @@
       hash = Math.imul(hash, 16777619);
     }
     return (hash >>> 0).toString(36);
+  }
+
+  // Preserve resource targets, their position in the text, and major document
+  // structures while allowing editor wrappers and URL normalization.
+  function importContentIdentity(root, { omit = null, baseUrl = root.baseURI || root.ownerDocument?.baseURI } = {}) {
+    const tokens = [];
+    const attribute = (node, name) => node.getAttribute ? node.getAttribute(name) : node.attrs?.find(item => item.name === name)?.value ?? null;
+    const integer = (value, fallback) => {
+      const parsed = parseInt(value, 10);
+      return Number.isFinite(parsed) ? String(parsed) : fallback;
+    };
+    const url = value => {
+      if (!value) return '';
+      try { return new URL(value, baseUrl).href; } catch { return String(value); }
+    };
+    const structures = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI',
+      'TABLE', 'TR', 'TD', 'TH', 'PRE', 'CODE', 'BLOCKQUOTE', 'HR']);
+    const visit = node => {
+      if (node === omit) return;
+      if (node.nodeType === 3 || node.nodeName === '#text') {
+        const text = String(node.nodeValue ?? node.value ?? '').replace(/[\s\u200B\uFEFF]/g, '');
+        if (!text) return;
+        if (tokens.at(-1)?.[0] === 'text') tokens[tokens.length - 1][1] += text;
+        else tokens.push(['text', text]);
+        return;
+      }
+      const tag = String(node.tagName || '').toUpperCase();
+      if (tag === 'IMG') {
+        tokens.push(['image', url(attribute(node, 'src') || attribute(node, 'data-src')), attribute(node, 'alt') || '']);
+        return;
+      }
+      const link = tag === 'A' && attribute(node, 'href') !== null;
+      const structural = structures.has(tag);
+      if (link) tokens.push(['link', url(attribute(node, 'href'))]);
+      if (structural) {
+        const details = tag === 'OL' ? [attribute(node, 'type') || '1', integer(attribute(node, 'start'), attribute(node, 'reversed') !== null
+          ? String([...node.childNodes].filter(child => String(child.tagName).toUpperCase() === 'LI').length) : '1'), attribute(node, 'reversed') !== null]
+          : tag === 'LI' ? [attribute(node, 'value') === null ? null : integer(attribute(node, 'value'), '0')]
+            : ['TD', 'TH'].includes(tag) ? [integer(attribute(node, 'colspan'), '1'), integer(attribute(node, 'rowspan'), '1')] : [];
+        tokens.push([tag, ...details]);
+      }
+      for (const child of node.childNodes || []) visit(child);
+      if (structural) tokens.push(['end', tag]);
+      if (link) tokens.push(['end', 'link']);
+    };
+    for (const child of root.childNodes || []) visit(child);
+    return JSON.stringify(tokens);
+  }
+
+  function importContentVerifier(html, tailImage) {
+    const expected = importContentIdentity(MoliArticleHtml.parseInertHtml(html));
+    return element => importContentIdentity(element, { omit: matchingImage(element, tailImage) }) === expected;
   }
 
   function matchingImage(element, image, fingerprint = imageFingerprint(image)) {
@@ -994,24 +1046,25 @@
     if (note) content = payload.position === 'bottom' ? content + note : attribution + note + article.content;
     const warnings = imageWarnings(content);
     const desiredTitle = transformedTitle(article.title, payload);
-    if (normalizedText(currentTitle()) === normalizedText(desiredTitle)) {
-      warnings.push('标题已是目标内容，已跳过重复写入。');
-    } else {
-      await setTitle(desiredTitle);
-    }
-    await setArticleMetadata({ ...article, title: '' });
     const bodyEditor = findBodyEditor();
     const desiredFingerprint = contentFingerprint(content);
     const existingTailBlock = tailImageBlock(matchingImage(bodyEditor, payload.tailImage));
     const desiredText = plainTextFromHtml(content);
-    const sameContent = editableMatchesText(bodyEditor, desiredText);
+    const verifyContent = importContentVerifier(content, payload.tailImage);
+    const sameContent = editableMatchesText(bodyEditor, desiredText) && verifyContent(bodyEditor);
     if (sameContent) {
       warnings.push('图文正文已是目标内容，已跳过重复写入。');
     } else {
       if (existingTailBlock) existingTailBlock.remove();
-      await replaceEditableVerified(bodyEditor, content, desiredText);
-      bodyEditor.dataset.moliImport = desiredFingerprint;
-      if (existingTailBlock) bodyEditor.append(existingTailBlock);
+      try {
+        await replaceEditableVerified(bodyEditor, content, desiredText,
+          '原文图文结构或链接未能完整写入，请检查当前稿件后手动处理', verifyContent);
+        bodyEditor.dataset.moliImport = desiredFingerprint;
+      } finally {
+        // Retain the already confirmed tail even when replacement cannot be
+        // verified. Never upload a second image to recover an uncertain write.
+        if (existingTailBlock && !matchingImage(bodyEditor, payload.tailImage)) bodyEditor.append(existingTailBlock);
+      }
     }
     if (!sameContent && !existingTailBlock && payload.tailImage) {
       const fingerprints = new Set(String(bodyEditor.dataset.moliImages || '').split(',').filter(Boolean));
@@ -1022,6 +1075,16 @@
     if (imageResult.duplicate && imageResult.movedToEnd) warnings.push('全文中已存在相同尾图，已保留并移动到文章结尾。');
     else if (imageResult.duplicate) warnings.push('全文中已存在相同尾图，已跳过重复添加。');
     if (imageResult.inserted) warnings.push('尾图已显示，保存前请确认公众号完成图片转存。');
+    // Do not label stale/partial body content with the new article's metadata.
+    if (!editableMatchesText(bodyEditor, desiredText) || !verifyContent(bodyEditor)) {
+      throw new Error('原文图文结构或链接未能确认，未更新标题和来源；请检查当前稿件后手动处理');
+    }
+    if (normalizedText(currentTitle()) === normalizedText(desiredTitle)) {
+      warnings.push('标题已是目标内容，已跳过重复写入。');
+    } else {
+      await setTitle(desiredTitle);
+    }
+    await setArticleMetadata({ ...article, title: '' });
     if (!article.isOriginal) warnings.push('未检测到原创标识，已按普通新文章导入。');
     return {
       message: `已导入《${article.title}》`,
