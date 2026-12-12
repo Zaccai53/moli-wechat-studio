@@ -605,17 +605,89 @@
     return true;
   }
 
-  async function applyMarkdown(payload) {
+  async function applyMarkdown(payload, intent = editorWriteIntent) {
     const html = MoliMarkdown.render(payload.markdown, payload.options || {});
     if (!html.trim()) throw new Error('Markdown 内容为空');
-    await setArticleMetadata({
-      title: payload.title || MoliMarkdown.title(payload.markdown),
-      author: payload.author,
-      digest: payload.digest
-    });
-    await replaceEditableVerified(findBodyEditor(), html, plainTextFromHtml(html),
-      '排版内容未能完整写入公众号编辑器，请检查稿件后重试', markdownCodeVerifier(html));
-    return { message: '排版内容已写入公众号编辑器', warnings: imageWarnings(html) };
+    const body = findBodyEditor();
+    if (!body) throw new Error('未找到公众号正文编辑器，请刷新页面后重试');
+    const title = payload.title || MoliMarkdown.title(payload.markdown);
+    const titleNode = () => findFirst(SELECTORS.titleEditor) || findFirst(SELECTORS.hiddenTitle);
+    const read = node => !node ? null : 'value' in node ? node.value : node.innerHTML;
+    const originalTitle = titleNode();
+    const oldTitle = read(originalTitle);
+    const watched = [];
+    const watch = (node, current) => {
+      const state = { node, current, value: read(node), changed: false };
+      const changed = () => { state.changed = true; };
+      node?.addEventListener('input', changed);
+      node?.addEventListener('change', changed);
+      state.release = () => {
+        node?.removeEventListener('input', changed);
+        node?.removeEventListener('change', changed);
+      };
+      watched.push(state);
+      return state;
+    };
+    const unchanged = state => !state.changed && state.current() === state.node
+      && read(state.node) === state.value;
+    const author = watch(findFirst(SELECTORS.author), () => findFirst(SELECTORS.author));
+    const digest = watch(findFirst(SELECTORS.digest), () => findFirst(SELECTORS.digest));
+    const current = () => intent === editorWriteIntent && findBodyEditor() === body;
+    const ensureCurrent = () => {
+      if (!current()) throw new Error('编辑器或排版操作已更新，请检查当前稿件后重试');
+    };
+    let writtenTitle;
+    try {
+      // Keep title verification first: a rejected title must not replace body.
+      ensureCurrent();
+      if (title) {
+        await setTitle(title);
+        ensureCurrent();
+        if (titleNode() !== originalTitle) throw new Error('标题栏已更新，请检查当前稿件后重试');
+        writtenTitle = watch(originalTitle, titleNode);
+      }
+      try {
+        await replaceEditableVerified(body, html, plainTextFromHtml(html),
+          '排版内容未能完整写入公众号编辑器，请检查稿件后重试', markdownCodeVerifier(html), ensureCurrent);
+      } catch (error) {
+        if (writtenTitle && oldTitle !== writtenTitle.value) {
+          if (!current() || !unchanged(writtenTitle)) {
+            throw new Error(`${error.message}；标题已有新变化，未覆盖，请核对当前标题`);
+          }
+          // Exactly one restoration attempt, including an originally empty
+          // title. Never replay while waiting: later user input takes priority.
+          try {
+            if ('value' in originalTitle) setNativeValue(originalTitle, oldTitle);
+            else pasteIntoEditable(originalTitle, oldTitle, plainTextFromHtml(oldTitle));
+            const startedAt = Date.now();
+            while (Date.now() - startedAt < 500 && read(originalTitle) !== oldTitle) {
+              if (!current() || titleNode() !== originalTitle) break;
+              await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            if (titleNode() !== originalTitle || read(originalTitle) !== oldTitle) {
+              throw new Error('restore not confirmed');
+            }
+          } catch {
+            throw new Error(`${error.message}；原标题恢复未能确认，请核对当前标题`);
+          }
+        }
+        throw error;
+      }
+      ensureCurrent();
+      const warnings = imageWarnings(html);
+      // Fields edited or replaced during body verification belong to the newer
+      // input, even when they were changed away and then back to the same text.
+      for (const [field, value, limit, label] of [
+        [author, payload.author, 8, '作者'], [digest, payload.digest, 120, '摘要']
+      ]) {
+        if (!value) continue;
+        if (!unchanged(field)) { warnings.push(`${label}已有新变化，已保留，请核对`); continue; }
+        setNativeValue(field.node, MoliMarkdown.truncateText(value, limit));
+      }
+      return { message: '排版内容已写入公众号编辑器', warnings };
+    } finally {
+      for (const state of watched) state.release();
+    }
   }
 
   function getMeta(doc, property) {
@@ -1558,7 +1630,7 @@
       case 'APPLY_MARKDOWN':
         await clearPendingNativeApply();
         await clearPendingPublicFallback();
-        return applyMarkdown(payload);
+        return applyMarkdown(payload, intent);
       case 'SEARCH_NATIVE_REPOST':
         await clearPendingNativeApply();
         return searchNativeRepost(payload);
