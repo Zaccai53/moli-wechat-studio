@@ -323,6 +323,38 @@ async function copyRichText() {
   }
 }
 
+function exportMarkdown() {
+  if (!editorReady || state.mode !== 'write') return;
+  let url, link;
+  try {
+    const source = markdownInput.value, encoder = new TextEncoder();
+    const bytes = encoder.encode(source);
+    if (new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes) !== source) {
+      toast('正文含无效 Unicode 字符，未生成 Markdown 文件；请保留本页内容', 'error');
+      return;
+    }
+    const title = getTitleFromMarkdown(source).replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/g, '_').trim();
+    let label = '';
+    // Leave room for the prefix/extension on both composed and decomposed
+    // filesystems, and never split a Unicode scalar when clipping a title.
+    for (const character of title) {
+      const candidate = label + character;
+      if (encoder.encode(candidate).length > 180 || encoder.encode(candidate.normalize('NFD')).length > 180) break;
+      label = candidate;
+    }
+    label = label.replace(/[. ]+$/, '') || '未命名文章';
+    url = URL.createObjectURL(new Blob([bytes], { type: 'text/markdown;charset=utf-8' }));
+    link = document.createElement('a');
+    link.href = url; link.download = `墨流-${label}.md`;
+    document.body.appendChild(link); link.click();
+  } catch {
+    toast('Markdown 导出失败，请保留本页内容后重试', 'error');
+  } finally {
+    link?.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 async function importWechatArticle() {
   if ($('#importButton').disabled) return;
   const url = $('#repostUrl').value.trim();
@@ -780,6 +812,7 @@ $('#draftListButton').addEventListener('click', showDrafts);
 $('#railDrafts').addEventListener('click', showDrafts);
 $('#saveLocalDraftButton').addEventListener('click', saveLocalDraft);
 $('#exportLocalButton').addEventListener('click', exportLocalData);
+$('#exportMarkdownButton').addEventListener('click', exportMarkdown);
 $('#importBackupButton').addEventListener('click', () => $('#backupFileInput').click());
 $('#backupFileInput').addEventListener('change', importBackupArticle);
 $('#loadSavedDocument').addEventListener('click', () => resolveSaveConflict(loadSavedDocument));

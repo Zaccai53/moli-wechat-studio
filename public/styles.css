@@ -81,7 +81,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .mode-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 3px 3px 0 0; background: var(--aqua); }
 .format-pill { align-self: center; padding: 5px 8px; border-radius: 6px; color: var(--aqua-dark); background: var(--aqua-wash); font: 10px var(--mono); }
 .write-view { min-height: 0; flex: 1; display: flex; flex-direction: column; }
-.source-tools { min-height: 49px; display: flex; align-items: center; gap: 7px; padding: 8px 15px; border-bottom: 1px solid #edf2f4; }
+.source-tools { min-height: 49px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 8px 15px; border-bottom: 1px solid #edf2f4; }
+.source-tools .tool-button { flex-shrink: 0; }
 .tool-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 7px; color: var(--ink-soft); background: transparent; font-size: 11px; }
 .tool-button:hover { color: var(--ink); background: #edf3f5; }
 .tool-button svg { width: 14px; }
